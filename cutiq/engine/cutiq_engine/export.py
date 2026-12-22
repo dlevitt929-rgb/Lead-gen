@@ -177,7 +177,7 @@ def _frames(p, s, o, alpha, cancel):
         return
     size = o["width"] * o["height"] * (4 if alpha else 3)
     chunk = max(4, min(24, int(150e6 / size)))
-    with tempfile.TemporaryDirectory(prefix="cutiq-") as d:
+    with tempfile.TemporaryDirectory(prefix="cutiq-", ignore_cleanup_errors=True) as d:
         job = Path(d) / "job.json"
         job.write_text(json.dumps(dict(p={k: p[k] for k in ("media", "sequences")}, s=s, start=o["range"][0], step=step, total=total, chunk=chunk, n=want, alpha=alpha)), "utf-8")
         env = dict(os.environ, PYTHONPATH=os.pathsep.join([str(Path(__file__).parent.parent), os.environ.get("PYTHONPATH", "")]), OPENCV_FOR_THREADS_NUM="2")
@@ -211,7 +211,11 @@ def _frames(p, s, o, alpha, cancel):
             stop.set()
             for w in ps:
                 w.kill()
-                w.wait()
+            for w in ps:
+                try:
+                    w.wait(10)
+                except subprocess.TimeoutExpired:
+                    pass
 
 
 def pack(r, alpha):
@@ -270,7 +274,7 @@ def export(p, sid, opts, cancel=None, progress=None) -> dict:
     part = out.with_name(out.stem + ".part." + f["ext"])
     warnings: set = set()
     total = math.ceil((o["range"][1] - o["range"][0]) / s["fps"] * o["fps"] - 1e-6)
-    with tempfile.TemporaryDirectory(prefix="cutiq-") as d:
+    with tempfile.TemporaryDirectory(prefix="cutiq-", ignore_cleanup_errors=True) as d:
         wav, enc = Path(d) / "a.wav", None
         try:
             if f["a"]:
@@ -299,8 +303,11 @@ def export(p, sid, opts, cancel=None, progress=None) -> dict:
                             el = time.time() - t1
                             progress(0.05 + 0.94 * (i + 1) / total, "Rendering", dict(eta=round(el / (i + 1) * (total - i - 1)), fps=round((i + 1) / max(el, 0.01), 1), size=part.stat().st_size if part.exists() else 0))
                     enc.stdin.close()
-                except (BrokenPipeError, OSError):
-                    enc.wait()
+                except OSError as e:
+                    try:
+                        enc.wait(5)
+                    except subprocess.TimeoutExpired:  # the encoder is fine, something else went wrong
+                        raise RuntimeError(f"The export stopped: {e}") from e
                     th.join(5)
                     raise RuntimeError("The video encoder stopped: " + (" | ".join(log[-3:]) or "unknown reason"))
                 if enc.wait() != 0:

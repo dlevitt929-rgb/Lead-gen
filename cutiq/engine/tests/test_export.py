@@ -149,3 +149,13 @@ def test_export_warnings(clips, project):
     p, _ = apply(p, [dict(op="update_media", id=m, patch=dict(private=True, consent="pending")), dict(op="add_effect", ids=[ids[0]], type="face_blur")])
     t = " ".join(r["text"] for r in EX.review(p, p["sequences"][p["active"]]))
     assert "private" in t and "Consent" in t and "tracked" in t
+
+
+def test_an_unexpected_error_does_not_hang_the_export(coded, out, monkeypatch):
+    """Windows can refuse to delete a file that is still open; that once left the export waiting for ever."""
+    def broken(*a):
+        yield bytes(1280 * 720 * 3)
+        raise PermissionError("file in use")
+    monkeypatch.setattr(EX, "_frames", broken)
+    with pytest.raises(RuntimeError, match="file in use"):
+        out(coded[0])

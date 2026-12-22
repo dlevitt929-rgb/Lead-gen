@@ -1,5 +1,5 @@
 """Synthetic test footage with known properties: good, blurry, shaky, dark and duplicate shots, and interviews whose exact words are known."""
-import os, shutil, subprocess
+import os, shutil, subprocess, tempfile
 from pathlib import Path
 import cv2, numpy as np, soundfile as sf
 from cutiq_engine.config import ffmpeg
@@ -74,7 +74,7 @@ def speech(lines, voice, noise=0.0005, seed=0):
     """-> audio, transcript segments with word times."""
     r, out, segs, t = np.random.default_rng(seed), [np.zeros(int(0.8 * SR))], [], 0.8
     for txt, gap in lines:
-        w = f"/tmp/cutiq_{os.getpid()}.wav"
+        w = os.path.join(tempfile.gettempdir(), f"cutiq_{os.getpid()}.wav")
         subprocess.run(["espeak-ng", "-v", voice, "-s", "150", "-w", w, txt], check=True)
         y, sr = sf.read(w)
         os.unlink(w)

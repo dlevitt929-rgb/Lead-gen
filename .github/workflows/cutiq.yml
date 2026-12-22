@@ -42,7 +42,7 @@ jobs:
           if [ "$RUNNER_OS" = Windows ]; then choco install espeak-ng -y --no-progress > /dev/null && cygpath -w "/c/Program Files/eSpeak NG" >> "$GITHUB_PATH"; else brew install -q espeak-ng; fi
           cd app && npm ci --no-audit --no-fund && npm install --no-save --no-audit --no-fund playwright
       - name: Prepare test footage
-        run: cd engine && time ../${{ matrix.py }} tests/seed.py 2> /dev/null
+        run: cd engine && time ../${{ matrix.py }} tests/seed.py
       - name: Desktop app from the installer
         if: "!cancelled()"
         run: cd app && node tests/shell.cjs "../${{ matrix.exe }}" .
