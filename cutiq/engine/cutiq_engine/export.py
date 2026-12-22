@@ -1,6 +1,6 @@
 """Final rendering. Worker processes run the same Compositor as the preview and stream raw frames, in order, to one encoder."""
 from __future__ import annotations
-import copy, json, math, os, re, subprocess, sys, tempfile, threading, time
+import copy, json, math, os, queue, re, subprocess, sys, tempfile, threading, time
 from pathlib import Path
 import numpy as np
 from .compositor import Compositor
@@ -175,28 +175,42 @@ def _frames(p, s, o, alpha, cancel):
         finally:
             c.close()
         return
-    chunk = 24
+    size = o["width"] * o["height"] * (4 if alpha else 3)
+    chunk = max(4, min(24, int(150e6 / size)))
     with tempfile.TemporaryDirectory(prefix="cutiq-") as d:
         job = Path(d) / "job.json"
         job.write_text(json.dumps(dict(p={k: p[k] for k in ("media", "sequences")}, s=s, start=o["range"][0], step=step, total=total, chunk=chunk, n=want, alpha=alpha)), "utf-8")
-        size = o["width"] * o["height"] * (4 if alpha else 3)
         env = dict(os.environ, PYTHONPATH=os.pathsep.join([str(Path(__file__).parent.parent), os.environ.get("PYTHONPATH", "")]), OPENCV_FOR_THREADS_NUM="2")
-        ps = []
+        ps, ready, stop = [], [queue.Queue(chunk) for _ in range(want)], threading.Event()
+
+        def collect(w, q):  # each process has room for one whole turn, so it works on while the others are being read
+            b = b"-"
+            while b and not stop.is_set():
+                try:
+                    b = w.stdout.read(size)
+                except (OSError, ValueError):
+                    b = b""
+                while not stop.is_set():
+                    try:
+                        q.put(b, timeout=0.2)
+                        break
+                    except queue.Full:
+                        pass
         try:
             for i in range(want):
                 with open(Path(d) / f"e{i}", "wb") as err:
                     ps.append(subprocess.Popen([sys.executable, "-m", "cutiq_engine.render_worker", str(job), str(i)], stdout=subprocess.PIPE, stderr=err, env=env, bufsize=size, **NO_WINDOW))
+                threading.Thread(target=collect, args=(ps[i], ready[i]), daemon=True).start()
             for i in range(total):
-                w = ps[(i // chunk) % want]
-                b = w.stdout.read(size)
+                b = ready[(i // chunk) % want].get()
                 if len(b) != size:
                     err = (Path(d) / f"e{(i // chunk) % want}").read_text("utf-8", "replace").strip().splitlines()
                     raise RuntimeError("Rendering stopped: " + (err[-1] if err else "a render process ended early. The computer may be low on memory."))
                 yield b
         finally:
+            stop.set()
             for w in ps:
                 w.kill()
-                w.stdout.close()
                 w.wait()
 
 
@@ -217,7 +231,7 @@ def video_args(o, hw_ok) -> list[str]:
         return ["-c:v", e, "-b:v", f"{rate:.2f}M", "-maxrate", f"{rate * 1.6:.2f}M", "-bufsize", f"{rate * 2:.2f}M", *gop, *tag, "-pix_fmt", "yuv420p" if "qsv" not in e else "nv12", "-movflags", "+faststart"]
     rc = ["-b:v", f"{br}M", "-maxrate", f"{br * 1.5}M", "-bufsize", f"{br * 2}M"] if br else ["-crf", str(crf(o))]
     if v == "libx264":
-        return ["-c:v", v, "-preset", "medium" if q > 60 else "veryfast", *rc, *gop, *tag, "-pix_fmt", "yuv420p", "-movflags", "+faststart"]
+        return ["-c:v", v, "-preset", "medium" if q > 85 else "faster" if q > 60 else "veryfast", *rc, *gop, *tag, "-pix_fmt", "yuv420p", "-movflags", "+faststart"]
     if v == "libx265":
         return ["-c:v", v, "-preset", "fast", *(rc if br else ["-crf", str(crf(o) + 3)]), *gop, *tag, "-pix_fmt", "yuv420p", "-tag:v", "hvc1", "-movflags", "+faststart", "-x265-params", "log-level=error"]
     if v == "prores_ks":

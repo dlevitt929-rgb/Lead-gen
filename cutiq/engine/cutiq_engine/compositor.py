@@ -256,7 +256,8 @@ class Compositor:
         """Composite one frame -> RGB, or (RGB, alpha) for transparent output."""
         W, H = self.size(s)
         bg = FX.hex_rgb(s["bg"])
-        cv = np.full((H, W, 3), bg if not alpha else (0, 0, 0), np.uint8)
+        cv = np.empty((H, W, 3), np.uint8)
+        cv[:] = np.array(bg if not alpha else (0, 0, 0), np.uint8) if any(bg) and not alpha else 0  # a plain zero is ten times quicker than a colour
         ca = np.zeros((H, W), np.float32) if alpha else None
         solo = any(t["solo"] and t["kind"] != "audio" for t in s["tracks"])
         for t in s["tracks"]:

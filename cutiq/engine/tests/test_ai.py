@@ -194,6 +194,8 @@ def test_interviews_work_without_a_speech_model(core_models, clips, tmp_path):
     if "interview_a" not in clips:
         pytest.skip("espeak-ng not installed")
     p, truth = M.new_project("No words", 1280, 720, 30), {}
+    p, good = add(p, clips["good"][0])
+    AN.analyse(p["media"][good])
     for n in ("interview_a", "interview_b"):
         f = tmp_path / f"{n}_other.mkv"
         footage.ff("-i", clips[n][0], "-c", "copy", "-metadata", "title=copy", f)
@@ -202,7 +204,8 @@ def test_interviews_work_without_a_speech_model(core_models, clips, tmp_path):
         truth[i] = clips[n][1]
     r = DI.create(p, dict(duration=30, styles=["documentary"], variants=1, shorts=1, music="none", prompt="x"))
     s = r["sequences"][0]
-    v = next(t for t in s["tracks"] if t["role"] == "dialogue")["clips"]
+    assert good in {c["media"] for t in s["tracks"] if t["kind"] == "video" for c in t["clips"]}  # pictures over speech, or between
+    v = [c for c in next(t for t in s["tracks"] if t["role"] == "dialogue")["clips"] if c["media"] != good]
     assert 22 <= M.seq_len(s) / 30 <= 35 and {c["media"] for c in v} == set(truth)
     assert any("speech model" in n for n in r["notes"])
     for c in v:

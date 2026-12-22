@@ -415,7 +415,7 @@ def assemble(p, items, b, name, brolls=(), music=None, look=None, cancel=None, p
         if progress:
             progress(i / max(1, len(items)))
         m = c["_m"]
-        ai = dict(key=c["key"], score=c["score"], reason=c["reason"], section=c["section"], use=c.get("use", ""), scores=c["scores_view"], src=[c["start"], c["end"]], text=c["text"][:600])
+        ai = dict(key=c["key"], score=c["score"], reason=c["reason"], section=c["section"], use=c.get("use", ""), scores=c["scores_view"], src=[c["start"], c["end"]], text=c["text"][:600], **({"voice": True} if c.get("voice") else {}))
         spans = tighten(c, b) if c["kind"] == "dialogue" else [(c["start"], c["end"])]
         for j, (x, y) in enumerate(spans):
             n = max(2, int(round((y - x) * fps)))
@@ -529,7 +529,7 @@ def cover_broll(p, s, tr, V, b, fe):
     V = [c for c in V if not any(m == c["media"] and c["start"] < y and c["end"] > x for m, x, y in taken)]
     blocks: list = []
     for c in tr["dialogue"]["clips"]:
-        if c["ai"] and c["ai"].get("text"):
+        if c["ai"] and (c["ai"].get("text") or c["ai"].get("voice")):
             if blocks and blocks[-1][3]["key"] == c["ai"]["key"] and blocks[-1][3]["section"] == c["ai"]["section"]:
                 blocks[-1][1] = end(c)
             else:
