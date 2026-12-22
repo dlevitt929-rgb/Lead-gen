@@ -76,6 +76,17 @@ def pick_hook(pool, T, avoid=()):
     return item
 
 
+def context(c) -> tuple[int, bool]:
+    """How many neighbouring sentences of the same train of thought a statement leaves out, and whether that parts a question from its answer."""
+    if not c.get("sents"):
+        return 0, False
+    S, a, z = AN.sentences(c["_m"]), c["sents"][0], c["sents"][-1]
+    before = a > 0 and S[a]["s"] - S[a - 1]["e"] < 1.2
+    after = z + 1 < len(S) and S[z + 1]["s"] - S[z]["e"] < 1.2
+    asks = lambda i: S[i]["text"].rstrip().endswith("?")
+    return before + after, (before and asks(a - 1)) or (after and asks(z))
+
+
 def choose_dialogue(D, T, b, avoid=()):
     pool = [c for c in D if not c.get("dup_of") and c.get("mark") != "reject" and (c["score"] >= b["min_score"] or c.get("mark")) and c["key"] not in avoid]
     top = sorted((c["score"] for c in pool), reverse=True)[:3]
@@ -84,6 +95,7 @@ def choose_dialogue(D, T, b, avoid=()):
         rel = [c for c in pool if c["scores"].get("relevance", 0) >= 40 or c.get("mark")]
         if sum(c["end"] - c["start"] for c in rel) >= T * 0.6:
             pool = rel
+    pool = [c for c in pool if c.get("mark") or not context(c)[1]] or pool  # an answer needs its question, and the other way round
     if not pool:
         return []
     hook = (pick_hook(pool, T, b.get("_hooks", ())) or pick_hook(pool, T)) if T >= 12 else None
@@ -633,7 +645,9 @@ def plan(p, b, avoid=()):
             mont = choose_visual(VV, gap, fe["pace"] * b.get("pace", 1), b, avoid, not items)
             if items:  # interludes give the story room to breathe between sections
                 spots = [i for i in range(1, len(items)) if items[i]["section"] != items[i - 1]["section"] or items[i]["media"] != items[i - 1]["media"]] or [len(items)]
-                groups = np.array_split(np.arange(len(mont)), min(len(spots), max(1, len(mont) // 2)))
+                n = min(len(spots), max(1, math.ceil(len(mont) / 2)))
+                spots = [spots[int(i * len(spots) / n)] for i in range(n)]  # spread over the whole film
+                groups = np.array_split(np.arange(len(mont)), n)
                 for pos, g in reversed(list(zip(spots, groups))):
                     items[pos:pos] = [dict(mont[i], section="interlude") for i in g]
             else:
@@ -690,10 +704,10 @@ def extend_short(items, D, V, T, left, b):
     if length(items) >= T * 0.6:
         return items
     while length(items) < goal:
-        pool = [c for c in D if not clash(c) and length(items) + c["end"] - c["start"] <= T * 1.1 and max(SC.similar(c, o) for o in items) < 0.8]
+        pool = [c for c in D if not clash(c) and length(items) + c["end"] - c["start"] <= T * 1.1 and max(SC.similar(c, o) for o in items) < 0.8 and not context(c)[1]]
         if not pool:
             break
-        c = max(pool, key=lambda c: c["rank"] + 12 * len(set(c["topics"]) & set(hook["topics"])) + 20 * SC.similar(c, hook))
+        c = max(pool, key=lambda c: c["rank"] + 12 * len(set(c["topics"]) & set(hook["topics"])) + 20 * SC.similar(c, hook) - 25 * context(c)[0])
         more.append(c)
         items = [hook] + more
     more.sort(key=lambda c: (c["order"], c["start"]))
@@ -721,7 +735,7 @@ def shorts(p, b, count, durations, cancel=None, progress=None, aspect="9:16", la
             progress(i / count, f"Short {i + 1} of {count}")
         items = []
         seeds = [c for c in sorted(D, key=lambda c: -(0.5 * c["scores"]["hook"] + 0.3 * c["scores"]["meaning"] + 0.3 * c["rank"] + 0.2 * c["scores"].get("relevance", 0))) if free(c["media"], c["start"], c["end"])]
-        for c in seeds:
+        for c in [c for c in seeds if not context(c)[1]] or seeds:
             S = AN.sentences(c["_m"])
             g = [S[c["sents"][0]]]
             while g[-1]["i"] + 1 < len(S):  # extend sentence by sentence in the original order, so context is kept
@@ -732,7 +746,7 @@ def shorts(p, b, count, durations, cancel=None, progress=None, aspect="9:16", la
             while len(g) > 1 and not g[-1]["ends"]:
                 g.pop()
             a, z = SC._bounds(g, c["_m"])
-            if z - a < min(T * 0.4, 8) and len(seeds) > 1 and c is not seeds[-1]:
+            if z - a < min(T * 0.4, 8) and len(seeds) > 1 and c is not seeds[-1] and len({x["media"] for x in seeds}) <= 2:  # with many short recordings, others are added below
                 continue
             items = [dict(c, start=a, end=z, sents=[s["i"] for s in g], text=" ".join(s["text"] for s in g), section="hook")]
             break

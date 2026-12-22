@@ -212,3 +212,35 @@ def test_interviews_work_without_a_speech_model(core_models, clips, tmp_path):
         a, z = c["in"], c["in"] + c["dur"] / 30
         for q in truth[c["media"]]:
             assert not (q["s"] + 0.15 < a < q["e"] - 0.15 or q["s"] + 0.15 < z < q["e"] - 0.15), (a, z, q["s"], q["e"])
+
+
+def test_reels_from_many_short_recordings(core_models, clips, tmp_path):
+    """A folder of short clips: every Reel combines several, keeps question and answer together and repeats nothing."""
+    import footage
+    from conftest import add
+    lines = ["I lost my job in March and told nobody for months.|I sat in the library every day.", "What do you do when a friend stops calling?|You knock on the door and you stay.",
+             "My daughter asked me why I never laugh.|I had no answer for her.", "Music saved my life when I was nineteen.|I played one song until I could breathe.",
+             "We started a garden behind the church.|Thirty neighbours grow food there now.", "I hope somebody watching feels less alone.|That would be enough for me."]
+    p = M.new_project("Short clips", 1280, 720, 30)
+    for i, t in enumerate(lines):
+        f = tmp_path / f"c{i}.mkv"
+        a = 0.8 + i * 1.5
+        footage.ff("-ss", a, "-t", 7, "-i", clips["interview_a" if "interview_a" in clips else "code"][0], "-c:v", "libx264", "-preset", "ultrafast", "-c:a", "aac", f)
+        p, k = add(p, f)
+        segs, at = [], 0.6
+        for q in t.split("|"):
+            ws = q.split()
+            segs.append(dict(s=at, e=at + 2.6, words=[dict(w=w, s=at + j * 2.6 / len(ws), e=at + (j + 0.9) * 2.6 / len(ws), p=0.95) for j, w in enumerate(ws)]))
+            at += 3.0
+        AN.set_transcript(p["media"][k], segs)
+        AN.analyse(p["media"][k])
+    r = DI.shorts(p, dict(styles=["reels", "documentary"], music="none", captions=True), 2, [20.0])
+    assert len(r["sequences"]) == 2
+    said: list = []
+    for s in r["sequences"]:
+        keys = {c["ai"]["key"]: c for t in s["tracks"] if t["role"] == "main" for c in t["clips"] if c["ai"]["text"]}
+        assert len({c["media"] for c in keys.values()}) >= 2 and 9 <= M.seq_len(s) / 30 <= 23
+        for c in keys.values():
+            assert ("stops calling" in c["ai"]["text"]) == ("knock on the door" in c["ai"]["text"])
+            said.append(c["ai"]["text"])
+    assert len(said) == len(set(said))

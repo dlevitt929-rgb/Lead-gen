@@ -226,6 +226,10 @@ def build(token: str, ui: Path | None, on_quit=None) -> web.Application:
                     web.post("/api/upload", upload), web.post("/api/quit", quit_), web.post("/api/{name}", call), web.get("/{path:.*}", static)])
 
     async def up(app):
+        def failed(loop, c):  # Windows reports a window that simply closed as an error
+            if not isinstance(c.get("exception"), (ConnectionResetError, ConnectionAbortedError)):
+                loop.default_exception_handler(c)
+        asyncio.get_running_loop().set_exception_handler(failed)
         state["loop"] = asyncio.get_running_loop()
 
     async def down(app):
