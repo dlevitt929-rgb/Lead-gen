@@ -2,6 +2,8 @@
 import { call, clamp, get, onFrame, send, seqLen, seqOf, set, toast, url, useStore } from './core'
 
 let canvas, ctx2d, ac, gen = 0, timer = 0, sources = [], frames = [], from = 0, t0 = 0, lastClock = 0, shown = -1
+const wall = () => performance.now() / 1000
+const awake = () => Promise.race([ac.resume(), new Promise(r => setTimeout(r, 400))]) // without a working sound output this may never answer
 const fps = () => seqOf(get().project)?.fps || 30
 
 export function attach(c) {
@@ -83,8 +85,9 @@ export async function play(rate = 1) {
   if (!L) return
   halt()
   ac ||= new AudioContext({ sampleRate: 48000, latencyHint: 'playback' })
-  await ac.resume()
   const g = ++gen
+  await awake()
+  if (g !== gen) return
   let f = s.playhead
   const a = s.loop && sq.mark_in != null ? sq.mark_in : 0, b = s.loop && sq.mark_out != null ? sq.mark_out : L
   if (rate > 0 && (f >= b - 1 || (s.loop && f < a))) f = a
@@ -95,14 +98,24 @@ export async function play(rate = 1) {
   set({ playing: true, rate, playhead: f, before: false })
   send({ type: 'play', frame: f, rate, gen: g })
   if (rate > 0) feed(g, rate)
+  // If the sound output stands still (none connected, or slow to wake up) the picture goes on by the computer's clock, and joins the sound once it runs.
+  let seen = ac.currentTime, seenAt = wall(), silent = 0
+  const clock = () => {
+    const c = ac.currentTime, w = wall()
+    if (c !== seen) { seen = c; seenAt = w; if (silent) return null }
+    else if (!silent && w - seenAt > 0.4) silent = w - c
+    return silent ? w - silent : c
+  }
   const tick = () => {
     if (g !== gen) return
-    const now = from + Math.max(0, ac.currentTime - t0) * fps() * rate
+    const time = clock()
+    if (time === null) return play(rate)
+    const now = from + Math.max(0, time - t0) * fps() * rate
     const past = x => (rate > 0 ? x.n <= now + 0.5 : x.n >= now - 0.5)
     let best
     while (frames.length && past(frames[0])) { best?.bmp.close(); best = frames.shift() }
     if (best) { shown = best.n; draw(best.bmp) }
-    if (ac.currentTime - lastClock > 0.05) { lastClock = ac.currentTime; send({ type: 'clock', frame: now }); set({ playhead: clamp(now, 0, L - 1) }) }
+    if (time - lastClock > 0.05) { lastClock = time; send({ type: 'clock', frame: now }); set({ playhead: clamp(now, 0, L - 1) }) }
     if ((rate > 0 && now >= b) || (rate < 0 && now <= 0)) {
       if (get().loop && rate > 0) { set({ playhead: a }); return play(rate) }
       set({ playhead: rate > 0 ? L - 1 : 0 })
@@ -149,7 +162,7 @@ export async function listen(m, a, d) {
   stopSource()
   const g = srcGen
   ac ||= new AudioContext({ sampleRate: 48000, latencyHint: 'playback' })
-  await ac.resume()
+  await awake()
   set({ listening: `${m}:${a}` })
   try {
     const b = await ac.decodeAudioData(await fetch(url('source', { m, t: a, d: Math.min(20, d) })).then(r => r.arrayBuffer()))
