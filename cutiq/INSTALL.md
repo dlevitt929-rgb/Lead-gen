@@ -44,7 +44,7 @@ You choose how strong your computer is, how many controls to show, and which AI 
 
 You can skip speech recognition. CUTIQ then picks spoken passages by sound and picture, without understanding the words, and cannot make subtitles.
 
-**Optional: Ollama.** If you already use [Ollama](https://ollama.com), CUTIQ can use a language model on your computer to understand freely worded requests in the assistant. Switch it on in Settings > AI models. Nothing in CUTIQ requires it.
+**Optional: Ollama.** If you already use [Ollama](https://ollama.com), CUTIQ can use a language model on your computer to understand freely worded requests in the assistant. It is detected automatically and can be switched off in Settings > AI models. Nothing in CUTIQ requires it.
 
 ## Update
 
