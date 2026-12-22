@@ -3,7 +3,7 @@ name: CUTIQ
 on:
   workflow_dispatch:
   push:
-    paths: [".github/workflows/cutiq.yml", "cutiq/installer/**", "cutiq/app/electron/**", "cutiq/app/electron-builder.yml", "cutiq/engine/requirements.lock", "cutiq/*.bat", "cutiq/*.command"]
+    paths: ["cutiq/**", "!cutiq/*.md", ".github/workflows/cutiq.yml"]
 permissions: { contents: read }
 concurrency: { group: "cutiq-${{ github.ref }}", cancel-in-progress: true }
 defaults: { run: { shell: bash, working-directory: cutiq } }

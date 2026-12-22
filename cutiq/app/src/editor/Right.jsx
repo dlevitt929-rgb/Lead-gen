@@ -110,7 +110,9 @@ function Fx({ g, c, adv }) {
 }
 function FaceReview({ c, e, ready }) {
   const [d, setD] = useState(null), s = useSeq(), skip = e.params.skip || []
+  const busy = useStore(q => Object.values(q.jobs).some(j => j.kind === 'faces' && ['queued', 'running'].includes(j.state)))
   useEffect(() => { ready && call('faces', { clip: c.id }).then(setD, () => {}) }, [ready, c.id, c.in, c.dur])
+  if (!ready && busy) return <small>Tracking faces. The list of found faces appears here when it is done.</small>
   if (!ready) return <Btn small onClick={() => run('track.faces', { ids: [c.media] }, 'Faces tracked. Check the result before sharing.')}>Track faces in this clip</Btn>
   if (!d) return null
   return <div className="col"><small>{d.tracks.length} face{d.tracks.length === 1 ? '' : 's'} found. Untick a face to leave it visible.</small>{d.tracks.map(f => <div className="row" key={f.id}><input type="checkbox" aria-label="Blur this face" checked={!skip.includes(f.id)} onChange={x => op({ op: 'update_effect', id: c.id, effect: e.id, params: { skip: x.target.checked ? skip.filter(q => q !== f.id) : [...skip, f.id] } }, 'Choose faces')} /><div style={{ width: 40, height: 40, borderRadius: 6, overflow: 'hidden', background: '#000', position: 'relative' }}><img alt="" src={url('thumb', { m: c.media, t: f.at[0], h: 240 })} style={{ position: 'absolute', width: `${100 / clamp(f.at[3] * 1.5, 0.05, 1)}%`, left: `${-((f.at[1] - f.at[3] * 0.75) / clamp(f.at[3] * 1.5, 0.05, 1)) * 100}%`, top: `${-((f.at[2] - f.at[4] * 0.75) / clamp(f.at[4] * 1.5, 0.05, 1)) * 100}%` }} /></div><button type="button" className="grow num-t dim" onClick={() => C.seek(f.a)}>{clock(f.a / s.fps)} to {clock(f.b / s.fps)}</button></div>)}
