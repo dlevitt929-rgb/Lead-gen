@@ -262,6 +262,21 @@ def sound(m, cancel=None, progress=None) -> dict | None:
 ZA_PROMPT = "A conversation in South African English. Ja, howzit, lekker, eish, shame, bakkie, braai, robot, township, Joburg, Cape Town, Durban, Soweto."
 
 
+def speech_chunks(m, reg) -> list:
+    """Minutes-long pieces, cut only inside silences."""
+    chunks, a = [], reg[0][0]
+    for (s0, e0), nx in zip(reg, reg[1:] + [[1e12, 0]]):
+        if nx[0] == 1e12 or (nx[0] - a > 150 and nx[0] - e0 > 0.35) or nx[0] - a > 280:
+            chunks.append((max(0, a - 0.2), min(m["duration"], e0 + 0.3)))
+            a = nx[0]
+    return chunks
+
+
+def speech_audio(m, x, y):
+    au = AU.mono(m, 16000, x, y - x)
+    return au * min(10, 0.7 / max(np.abs(au).max(), 1e-4))
+
+
 def transcribe(m, language="auto", cancel=None, progress=None, force=False) -> dict | None:
     """Word-timed transcript, saved every few minutes of audio so long recordings can resume."""
     if not m.get("has_audio"):
@@ -276,20 +291,14 @@ def transcribe(m, language="auto", cancel=None, progress=None, force=False) -> d
     if not reg:
         return save(m, "transcript", dict(language="", model=name, segments=[]))
     w = models.whisper(name)
-    chunks, a = [], reg[0][0]  # cut long recordings only inside silences
-    for (s0, e0), nx in zip(reg, reg[1:] + [[1e12, 0]]):
-        if nx[0] == 1e12 or (nx[0] - a > 150 and nx[0] - e0 > 0.35) or nx[0] - a > 280:
-            chunks.append((max(0, a - 0.2), min(m["duration"], e0 + 0.3)))
-            a = nx[0]
+    chunks = speech_chunks(m, reg)
     out = d if d and d.get("partial") and not force else dict(language="", model=name, segments=[], partial=True, done=0)
     lang = None if language == "auto" else language
     for i, (x, y) in enumerate(chunks):
         if i < out["done"]:
             continue
         _chk(cancel)
-        au = AU.mono(m, 16000, x, y - x)
-        pk = np.abs(au).max()
-        au = au * min(10, 0.7 / max(pk, 1e-4))
+        au = speech_audio(m, x, y)
         prompt = ZA_PROMPT if settings["accent"] == "south_african" and (lang or out["language"] or "en") == "en" and i == 0 and lang == "en" else None
         segs, info = w.transcribe(au, language=lang or out["language"] or None, word_timestamps=True, beam_size=5 if name not in ("tiny",) else 3, vad_filter=True,
                                   vad_parameters=dict(min_silence_duration_ms=400), condition_on_previous_text=False, initial_prompt=prompt)
@@ -325,14 +334,17 @@ def translate_en(m, cancel=None, progress=None) -> dict:
     name = models.pick_whisper()
     if not name:
         raise models.ModelMissing("Install a speech model first (Settings > AI models).")
-    segs, info = models.whisper(name).transcribe(str(MD.conform_audio(m, cancel)), task="translate", word_timestamps=True, vad_filter=True)
-    out = []
-    for s in segs:
-        _chk(cancel)
-        out.append(dict(s=s.start, e=s.end, words=[dict(w=q.word.strip(), s=round(q.start, 3), e=round(q.end, 3), p=round(q.probability, 2)) for q in s.words or []]))
-        if progress:
-            progress(min(0.99, s.end / m["duration"]))
-    return save(m, "translation", dict(language="en", source=info.language, segments=out))
+    out, w, lang = [], models.whisper(name), ((load(m, "transcript") or {}).get("language") or None)
+    reg = speech_regions(m) or []
+    for x, y in speech_chunks(m, reg) if reg else []:
+        segs, info = w.transcribe(speech_audio(m, x, y), task="translate", language=lang, word_timestamps=True, vad_filter=True, condition_on_previous_text=False)
+        lang = lang or info.language
+        for s in segs:
+            _chk(cancel)
+            out.append(dict(s=s.start + x, e=s.end + x, words=[dict(w=q.word.strip(), s=round(q.start + x, 3), e=round(q.end + x, 3), p=round(q.probability, 2)) for q in s.words or []]))
+            if progress:
+                progress(min(0.99, (s.end + x) / m["duration"]))
+    return save(m, "translation", dict(language="en", source=lang or "", segments=out))
 
 
 ABBR = re.compile(r"^(mr|mrs|ms|dr|st|vs|etc|e\.g|i\.e|prof|no)\.$", re.I)

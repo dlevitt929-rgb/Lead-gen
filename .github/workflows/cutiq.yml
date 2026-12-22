@@ -63,4 +63,4 @@ jobs:
         run: cd engine && ../${{ matrix.py }} -m pytest -v -n 3 --dist loadfile --timeout 150 --timeout-method thread --durations 12 tests
       - uses: actions/upload-artifact@v4
         if: always()
-        with: { name: "CUTIQ-${{ matrix.name }}", path: "cutiq/app/release/${{ matrix.out }}\n.cutiq-shots", retention-days: 14, if-no-files-found: warn }
+        with: { name: "CUTIQ-${{ matrix.name }}", path: "cutiq/app/release/${{ matrix.out }}\n.cutiq-shots", include-hidden-files: true, retention-days: 14, if-no-files-found: warn }

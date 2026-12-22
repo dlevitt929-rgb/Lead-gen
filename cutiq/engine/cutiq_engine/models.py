@@ -1,6 +1,6 @@
 """Local AI models: catalogue, download manager and thin wrappers. Nothing here ever sends footage anywhere."""
 from __future__ import annotations
-import atexit, hashlib, os, shutil, threading, urllib.request
+import atexit, hashlib, os, shutil, threading, time, urllib.error, urllib.request
 from functools import lru_cache
 import numpy as np
 from .config import Cancelled, disk_free_gb, models_dir
@@ -62,7 +62,17 @@ def _fetch(url: str, dst, sha=None, cancel=None, progress=None):
     have = part.stat().st_size if part.exists() else 0
     req = urllib.request.Request(url, headers={"User-Agent": "CUTIQ", **({"Range": f"bytes={have}-"} if have else {})})
     try:
-        r = urllib.request.urlopen(req, timeout=30)
+        for wait in (2, 5, 15, 30, 0):  # busy servers answer 429 or 503 for a moment
+            try:
+                r = urllib.request.urlopen(req, timeout=30)
+                break
+            except urllib.error.HTTPError as e:
+                if e.code not in (429, 500, 502, 503, 504) or not wait:
+                    raise
+            for _ in range(wait * 10):
+                if cancel and cancel.is_set():
+                    raise Cancelled()
+                time.sleep(0.1)
     except urllib.error.HTTPError as e:
         if e.code != 416:
             raise RuntimeError(f"Download failed ({e.code}) from {url.split('/')[2]}. Check your internet connection and try again.")

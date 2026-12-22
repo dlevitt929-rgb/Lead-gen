@@ -680,6 +680,32 @@ def create(p, brief, cancel=None, progress=None) -> dict:
     return dict(media=media, sequences=seqs, notes=notes)
 
 
+def extend_short(items, D, V, T, left, b):
+    """One short recording rarely fills a short video. Add related statements from other recordings, then pictures, and leave enough for the videos still to come."""
+    length = lambda l: sum(c["end"] - c["start"] for c in l)
+    clash = lambda c: any(o["media"] == c["media"] and c["start"] < o["end"] + 0.1 and c["end"] > o["start"] - 0.1 for o in items)
+    hook, D = items[0], [c for c in D if not (c["media"] == items[0]["media"] and c["start"] < items[0]["end"] and c["end"] > items[0]["start"])]
+    share = (length(D) + length(items)) / max(1, left)
+    goal, more = min(T * 0.85, max(T * 0.45, share)), []
+    if length(items) >= T * 0.6:
+        return items
+    while length(items) < goal:
+        pool = [c for c in D if not clash(c) and length(items) + c["end"] - c["start"] <= T * 1.1 and max(SC.similar(c, o) for o in items) < 0.8]
+        if not pool:
+            break
+        c = max(pool, key=lambda c: c["rank"] + 12 * len(set(c["topics"]) & set(hook["topics"])) + 20 * SC.similar(c, hook))
+        more.append(c)
+        items = [hook] + more
+    more.sort(key=lambda c: (c["order"], c["start"]))
+    items = [hook] + [dict(c, section="ending" if i == len(more) - 1 else "story") for i, c in enumerate(more)]
+    gap = T * 0.75 - length(items)
+    if gap > 2 and b["broll"]:
+        pics = [dict(c, section="interlude") for c in choose_visual([c for c in V if not c["scores"].get("_talk") and not clash(c)], min(gap, max(3, length(V) / max(1, left))), feel(b)["pace"], b, strongest_first=False)]
+        k = max(1, len(items) - 1)  # before the last statement, so a voice opens and closes the video
+        items[k:k] = pics
+    return items
+
+
 def shorts(p, b, count, durations, cancel=None, progress=None, aspect="9:16", layout=False) -> dict:
     """Several different short videos. Each is a continuous passage of speech (or a montage), and no passage is used twice."""
     b = full_brief(dict(b, aspect=aspect, shorts=0))
@@ -710,6 +736,8 @@ def shorts(p, b, count, durations, cancel=None, progress=None, aspect="9:16", la
                 continue
             items = [dict(c, start=a, end=z, sents=[s["i"] for s in g], text=" ".join(s["text"] for s in g), section="hook")]
             break
+        if items:
+            items = extend_short(items, [c for c in D if free(c["media"], c["start"], c["end"])], [c for c in V if free(c["media"], c["start"], c["end"])], T, count - i, b)
         if not items and not D and feel(b)["talk"] >= 0.3:
             items = choose_passages([c for c in passages(ms, b) if free(c["media"], c["start"], c["end"])], T)
         if not items:

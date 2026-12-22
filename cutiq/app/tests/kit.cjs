@@ -28,6 +28,7 @@ exports.start = async (name, { setup = true, size = [1440, 900] } = {}) => {
   p.on('console', m => m.type() === 'error' && !/Failed to load resource/.test(m.text()) && errors.push('console: ' + m.text().slice(0, 500)))
   p.on('response', async r => { if (r.status() >= 400) errors.push(`${r.status()} ${r.url().replace(/.*\/api/, '/api').replace(/\?.*/, '')} ${(r.request().postData() || '').slice(0, 220)} -> ${(await r.text().catch(() => '')).slice(0, 220)}`) })
   const api = async (n, a = {}) => { const r = await fetch(`http://127.0.0.1:${port}/api/${n}`, { method: 'POST', headers: { 'X-Cutiq': 'test', 'Content-Type': 'application/json' }, body: JSON.stringify(a) }), j = await r.json(); if (!r.ok) throw new Error(`${n}: ${j.error}`); return j.ok }
+  await api('settings', { patch: { export_dir: path.join(dir, 'Videos', 'CUTIQ') } }) // the usual folder differs between systems
   if (setup) await api('settings', { patch: { setup_done: true, mode: 'advanced' } })
   await p.goto(`http://127.0.0.1:${port}/#k=test`)
   const T = {
