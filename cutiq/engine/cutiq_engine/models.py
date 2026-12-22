@@ -1,9 +1,15 @@
 """Local AI models: catalogue, download manager and thin wrappers. Nothing here ever sends footage anywhere."""
 from __future__ import annotations
-import atexit, hashlib, os, shutil, threading, time, urllib.error, urllib.request
+import atexit, hashlib, os, shutil, sys, threading, time, types, urllib.error, urllib.request
 from functools import lru_cache
 import numpy as np
 from .config import Cancelled, disk_free_gb, models_dir
+
+# MediaPipe imports a plotting library for one debugging function that CUTIQ never calls. Loading it indexes every font on
+# the computer at first use, which takes long on a Mac, so an empty stand-in is given instead.
+if "matplotlib" not in sys.modules:
+    sys.modules["matplotlib"] = types.ModuleType("matplotlib")
+    sys.modules["matplotlib.pyplot"] = sys.modules["matplotlib"].pyplot = types.ModuleType("matplotlib.pyplot")
 
 GCS = "https://storage.googleapis.com/mediapipe-models/"
 _mp = lambda id, label, path, mb, sha, use: dict(id=id, label=label, url=GCS + path, file=path.split("/")[-1], mb=mb, sha=sha, use=use, group="core", license="Apache-2.0")
