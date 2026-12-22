@@ -407,7 +407,7 @@ def assemble(p, items, b, name, brolls=(), music=None, look=None, cancel=None, p
     look = look or fe["look"]
     grades: dict = {}
     beat = AU.beats(music)["beats"] if music and extras else []
-    speechless = not any(c["kind"] == "dialogue" for c in items)
+    speechless = not any(c["kind"] == "dialogue" or c.get("voice") for c in items)
     prev = None
     for i, c in enumerate(items):
         if cancel is not None and cancel.is_set():
@@ -450,7 +450,7 @@ def assemble(p, items, b, name, brolls=(), music=None, look=None, cancel=None, p
                 tr["main"]["clips"].append(v)
             if m["has_audio"]:
                 a = new_clip("audio", f, n, media=m["id"], in_=x, name=m["name"], ai=dict(ai, part=j), link=lk if v and m["kind"] != "image" else None)
-                if c["kind"] == "dialogue":
+                if c["kind"] == "dialogue" or c.get("voice"):
                     a["audio"]["fx"] = voice_fx(m, b["clean_audio"])
                 else:
                     a["audio"]["gain"] = -16.0 if music else -4.0
@@ -580,6 +580,41 @@ def _pool(p, b):
     return ms, ok or C
 
 
+def passages(ms, b, lo=3.0, hi=12.0):
+    """Without a transcript the words are unknown, but where somebody speaks is not: whole spoken passages, cut only in pauses."""
+    out = []
+    for m in ms:
+        if AN.load(m, "transcript") is not None and AN.sentences(m):
+            continue
+        g: list = []
+        for a, z in [*(AN.speech_regions(m) or []), (1e9, 1e9)]:
+            if g and (a - g[-1][1] > 1.6 or z - g[0][0] > hi or (g[-1][1] - g[0][0] >= lo and a - g[-1][1] > 0.55)):
+                x, y = max(0.0, g[0][0] - 0.12), min(m["duration"], g[-1][1] + 0.2)
+                if y - x >= 1.5:
+                    c = dict(key=f"{m['id']}:{x:.2f}", kind="visual", voice=True, media=m["id"], name=m["name"], start=round(x, 3), end=round(y, 3), text="", emb=[], topics=[], objects=[], use="Spoken passage",
+                             scores=dict(SC.snd_scores(m, x, y), **SC.pic_scores(m, x, y), _talk=1.0), shot=[x, y], _m=m, mark=None, order=ms.index(m))
+                    c = SC.finish(c, SC.weights(b["styles"], b.get("weights")))
+                    out.append(dict(c, rank=c["score"]))
+                g = []
+            g.append((a, z))
+    return out
+
+
+def choose_passages(P, T, avoid=(), section="story"):
+    """The clearest recordings first, shared between the people who speak, then told in their original order."""
+    pool, got, cur, n = [c for c in P if c["key"] not in avoid], [], 0.0, {}
+    while pool and cur < T - 1.5:
+        c = max(pool, key=lambda c: c["rank"] - 12 * n.get(c["media"], 0))
+        pool.remove(c)
+        d = c["end"] - c["start"]
+        if cur + d > T * 1.12 and got:
+            continue
+        got.append(dict(c, section=section))
+        cur += d
+        n[c["media"]] = n.get(c["media"], 0) + 1
+    return sorted(got, key=lambda c: (c["order"], c["start"]))
+
+
 def plan(p, b, avoid=()):
     ms, C = _pool(p, b)
     fe, T, notes = feel(b), b["duration"], []
@@ -587,6 +622,8 @@ def plan(p, b, avoid=()):
     items: list = []
     if D and (fe["talk"] >= 0.3 or not V):
         items = choose_dialogue(D, T * min(1.0, fe["talk"] + 0.12) if V and fe["talk"] < 0.8 else T, b, avoid)
+    elif not D and fe["talk"] >= 0.3:
+        items = choose_passages(passages(ms, b), T, avoid)
     have = sum(c["end"] - c["start"] for c in items)
     if not items or have < T * 0.92:
         gap = T - have
@@ -605,7 +642,7 @@ def plan(p, b, avoid=()):
     if total < T * 0.85:
         notes.append(f"Only {total:.0f} seconds of footage met the quality and relevance bar, so the edit is shorter than the {T:.0f} seconds requested.")
     if fe["talk"] >= 0.5 and not D and any(m["has_audio"] for m in ms):
-        notes.append("No transcript is available, so clips were chosen by picture and sound only. Install a speech model for story-driven edits.")
+        notes.append("No transcript is available, so spoken passages were chosen by sound and picture, not by what is said, and there are no captions. Install a speech model in Settings for story-driven edits.")
     return ms, items, V, notes
 
 
@@ -673,6 +710,8 @@ def shorts(p, b, count, durations, cancel=None, progress=None, aspect="9:16", la
                 continue
             items = [dict(c, start=a, end=z, sents=[s["i"] for s in g], text=" ".join(s["text"] for s in g), section="hook")]
             break
+        if not items and not D and feel(b)["talk"] >= 0.3:
+            items = choose_passages([c for c in passages(ms, b) if free(c["media"], c["start"], c["end"])], T)
         if not items:
             VV = [c for c in V if free(c["media"], c["start"], c["end"])]
             items = choose_visual(VV, T, feel(b)["pace"], b)

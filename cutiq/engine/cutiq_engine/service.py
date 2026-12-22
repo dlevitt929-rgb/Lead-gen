@@ -610,8 +610,15 @@ def chat_apply(S, plan):
 @api("words")
 def words(S, seq=None):
     s = S.seq(seq)
-    f = s["fps"]
-    return [dict(w, a=round(w["s"] * f), b=round(w["e"] * f)) for w in DI.timeline_words(S.p, s)]
+    f, who = s["fps"], {}
+
+    def speaker(w):  # 1, 2, ... when a recording has more than one voice, otherwise 0
+        l = who.get(w["media"])
+        if l is None:
+            l = AN.sentences(S.p["media"][w["media"]])
+            l = who[w["media"]] = l if len({x["speaker"] for x in l}) > 1 else []
+        return next((x["speaker"] + 1 for x in l if x["s"] - 0.01 <= w["src"] <= x["e"]), 0)
+    return [dict(w, a=round(w["s"] * f), b=round(w["e"] * f), speaker=speaker(w)) for w in DI.timeline_words(S.p, s)]
 
 
 @api("captions.generate")
@@ -697,6 +704,44 @@ def colour_match(S, reference, ids, strength=0.8):
 @api("scopes")
 def scopes(S, frame, seq=None):
     return S.preview.scopes(seq, frame)
+
+
+@api("geometry")
+def geometry(S, clip, frame):
+    """Where a clip's picture sits on the canvas: normalised positions of its top-left, top-right, bottom-right and bottom-left corners."""
+    s, _, c = M.find(S.p, clip)
+    if c["kind"] in ("audio", "adjustment") or not c["start"] <= frame < end(c):
+        return None
+    W, H, fps = s["width"], s["height"], s["fps"]
+    t, dur, extra, m = (frame - c["start"]) / fps, c["dur"] / fps, None, M.clip_media(S.p, c)
+    if c["kind"] == "text":
+        r = TX.render(c, max(t, min(dur / 2, 1)), dur, W, H)
+        if r is None:
+            return None
+        h, w = r[0].shape[:2]
+    else:
+        w, h = (m["width"], m["height"]) if m else (W, H)
+        if c["kind"] == "sequence":
+            w, h = (S.p["sequences"][c["seq"]][k] for k in ("width", "height"))
+    A = CP.Compositor._matrix(CP.Compositor(S.p), c, t, dur, w, h, W, H, 0, min(W, H) / 1080, frame, m, extra)
+    return [[float(v[0] / W), float(v[1] / H)] for v in (A @ [x * w, y * h, 1] for x, y in ((0, 0), (1, 0), (1, 1), (0, 1)))]
+
+
+@api("media.search")
+def search(S, query, limit=80):
+    """Find words in every transcript."""
+    q = [w for w in query.lower().split() if w]
+    out = []
+    for m in S.p["media"].values():
+        for s in AN.sentences(m) if q and m["has_audio"] else []:
+            if all(w in s["text"].lower() for w in q):
+                out.append(dict(media=m["id"], name=m["name"], s=s["s"], e=s["e"], text=s["text"]))
+    return out[:limit]
+
+
+@api("cached")
+def cached(S):
+    return S.preview.cached_seconds(None)
 
 
 @api("lut.check")
@@ -940,20 +985,24 @@ def thumb_suggest(S, seq=None, count=6):
 
 
 @api("thumbs.save")
-def thumb_save(S, frame, text="", style=None, y=0.25, seq=None, width=0):
+def thumb_save(S, frame, text="", style=None, y=0.25, seq=None, preview=False):
+    """Write a thumbnail picture, or with preview=True return a small one to look at."""
     s = copy.deepcopy(S.seq(seq))
     for t in s["tracks"]:
         t["hidden"] = t["hidden"] or t["kind"] == "text"
     if text.strip():
-        c = M.new_clip("text", 0, seq_len(s) + 1, text=dict(content=text[:200], words=[], style=dict(M.TEXT_STYLE, font="Anton-400", size=170, outline=8, uppercase=True, max_width=0.9, **(style or {}))))
+        c = M.new_clip("text", 0, seq_len(s) + 1, text=dict(content=text[:200], words=[], style={**M.TEXT_STYLE, **dict(font="Anton-400", size=170, outline=8, uppercase=True, max_width=0.9), **(style or {})}))
         c["text"]["style"]["anim"] = "none"
         c["transform"]["y"] = float(y)
         s["tracks"].append(M.new_track("text", "x", clips=[c]))
-    cp = CP.Compositor(S.p)
+    cp = CP.Compositor(S.p, 480) if preview else CP.Compositor(S.p)
     try:
         im = cp.frame(s, int(frame))
     finally:
         cp.close()
+    if preview:
+        import base64
+        return "data:image/jpeg;base64," + base64.b64encode(cv2.imencode(".jpg", cv2.cvtColor(im, cv2.COLOR_RGB2BGR))[1]).decode()
     d, base, i = settings.dir("export_dir"), EX.safe_name(s["name"] + " thumbnail"), 1
     while (out := d / f"{base} {i}.jpg").exists():
         i += 1

@@ -365,7 +365,7 @@ def cache_usage() -> dict:
 def clear_cache(kinds: list[str]):
     import shutil
     root = settings.dir("cache_dir")
-    for k in kinds:
+    for k in [kinds] if isinstance(kinds, str) else kinds:
         if k not in ("audio", "wave", "thumbs", "proxy", "render", "afx", "analysis", "music"):
             raise ValueError("Unknown cache type")
         shutil.rmtree(root / k, ignore_errors=True)

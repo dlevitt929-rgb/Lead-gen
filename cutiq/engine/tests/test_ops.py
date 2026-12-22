@@ -186,3 +186,23 @@ def test_ripples_keep_titles_and_split_sound_in_sync(P):
     assert spans(q) == [(0, 60), (60, 100), (100, 160)] and spans(q, "dialogue")[2] == (100, 160)
     q, _ = do(p, dict(op="trim", id=b, edge="l", delta=20, mode="ripple"))
     assert spans(q)[2] == (100, 160)
+
+
+def test_removing_an_overlay_keeps_the_footage_below(P):
+    p, ids = lay(P, 100, 100)
+    v2 = p["sequences"][p["active"]]["tracks"][1]["id"]
+    p, r = do(p, dict(op="add_media", media="m2", track=v2, start=50, dur=1.0))
+    q, _ = do(p, dict(op="delete", ids=[r[0][0]], ripple=True))
+    assert seq_len(q["sequences"][q["active"]]) == 200 and [c["dur"] for c in tr(q, "main")["clips"]] == [100, 100]
+    q, _ = do(p, dict(op="delete", ids=[ids[0]], ripple=True))
+    assert seq_len(q["sequences"][q["active"]]) == 100
+
+
+def test_slide_with_linked_sound_that_has_no_neighbour(P):
+    p, r = do(P, dict(op="add_media", media="m2", start=0, in_=5.0, dur=2.0))
+    p, m = do(p, dict(op="add_media", media="m1", start=60, in_=5.0, dur=2.0))
+    p, _ = do(p, dict(op="add_media", media="m2", start=120, in_=5.0, dur=2.0))
+    q, _ = do(p, dict(op="slide", id=m[0][0], delta=10))
+    v = sorted((c["start"], c["dur"]) for c in tr(q, "main")["clips"])
+    assert v == [(0, 70), (70, 60), (130, 50)]
+    assert [c["start"] for t in q["sequences"][q["active"]]["tracks"] if t["kind"] == "audio" for c in t["clips"]] == [70]

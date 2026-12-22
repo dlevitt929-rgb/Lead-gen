@@ -30,7 +30,7 @@ PERFORMANCE = {
 DEFAULTS = dict(
     setup_done=False, mode="beginner", performance="balanced", whisper_model="", language="auto",
     cache_dir="", projects_dir="", export_dir="", hw_encode=True, autosave_seconds=5, llm_enabled=True,
-    ollama_url="http://127.0.0.1:11434", ollama_model="", shortcuts={}, effect_presets=[], user_templates=[],
+    ollama_url="http://127.0.0.1:11434", ollama_model="", shortcuts={}, effect_presets={}, user_templates=[],
     cache_limit_gb=30, accent="south_african",
 )
 

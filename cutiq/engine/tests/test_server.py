@@ -211,3 +211,69 @@ def test_autosave_and_reopen(srv, proj):
     srv.call("project.new", name="Other")
     assert srv.call("project.open", id=pid)["missing"] == []
     assert len([c for t in P(srv)[1]["tracks"] for c in t["clips"]]) == n
+
+
+def test_frames_with_captions_geometry_and_comparison(srv, proj):
+    """A caption has no media: the preview cache, the before/after view and the on-screen handles must cope with it."""
+    import cv2
+    dec = lambda q: cv2.imdecode(np.frombuffer(srv.raw(f"/api/frame?{q}")[1], np.uint8), 1).astype(int)
+    srv.call("op", ops=[dict(op="add_sequence", name="G", width=1280, height=720)])
+    c = srv.call("op", ops=[dict(op="add_media", media=proj[1])])["results"][0]
+    c = c if isinstance(c, str) else next(x["id"] for t in P(srv)[1]["tracks"] for x in t["clips"] if x["kind"] == "video")
+    srv.call("op", ops=[dict(op="set_captions", clips=[dict(start=0, dur=60, text=dict(content="Hello there"))]), dict(op="update", ids=[c], patch=dict(color=dict(saturation=-100), transform=dict(scale=0.5, x=0.25)))])
+    a, b = dec("f=10"), dec("f=10&before=1")
+    sat = lambda q: np.abs(q[..., 0] - q[..., 2]).mean()
+    assert a.shape == b.shape and sat(a) < 2 < sat(b)
+    g = srv.call("geometry", clip=c, frame=10)
+    assert np.allclose(g, [[0.5, 0.25], [1, 0.25], [1, 0.75], [0.5, 0.75]], atol=0.01)
+    t = next(x for t in P(srv)[1]["tracks"] if t["role"] == "captions" for x in t["clips"])
+    g = np.array(srv.call("geometry", clip=t["id"], frame=10))
+    assert 0.02 < np.ptp(g[:, 0]) < 0.9 and abs(g[:, 0].mean() - 0.5) < 0.02
+    assert srv.call("geometry", clip=c, frame=99999) is None and isinstance(srv.call("cached"), list)
+
+
+def test_multicam_and_separate_sound(srv, proj, clips, tmp_path):
+    from cutiq_engine.config import ffmpeg
+    src = str(clips["interview_a"][0]) if "interview_a" in clips else pytest.skip("espeak-ng not installed")
+    late, mic = tmp_path / "cam2.mp4", tmp_path / "mic.wav"
+    subprocess.run([ffmpeg(), "-v", "error", "-ss", "2.4", "-i", src, "-t", "15", "-vf", "hue=h=90", "-c:v", "libx264", "-preset", "ultrafast", str(late)], check=True)
+    subprocess.run([ffmpeg(), "-v", "error", "-ss", "1.1", "-i", src, "-t", "16", "-vn", str(mic)], check=True)
+    a, b, m = srv.wait(srv.call("import", paths=[src, str(late), str(mic)]))["ids"]
+    r = srv.wait(srv.call("multicam", ids=[a, b]))
+    assert r["offsets"][1] == pytest.approx(-2.4, abs=0.04)
+    p, s = P(srv)
+    c = next(x for t in s["tracks"] for x in t["clips"] if x["kind"] == "multicam")
+    before = srv.raw("/api/frame?f=60")[1]
+    srv.call("op", ops=[dict(op="switch_angle", id=c["id"], angle=1, frame=45)])
+    assert srv.raw("/api/frame?f=60")[1] != before
+    assert sum(x["kind"] == "multicam" for t in P(srv)[1]["tracks"] for x in t["clips"]) == 2
+    srv.call("op", ops=[dict(op="add_sequence", name="Sync", width=1280, height=720), dict(op="add_media", media=a)])
+    v = next(x for t in P(srv)[1]["tracks"] for x in t["clips"] if x["kind"] == "video")
+    r = srv.wait(srv.call("audio.sync", clip=v["id"], media=m))
+    assert r["offset"] == pytest.approx(-1.1, abs=0.03)
+    n = [x for t in P(srv)[1]["tracks"] for x in t["clips"] if x["kind"] == "audio"]
+    assert next(x for x in n if x["media"] == a)["audio"]["mute"] and next(x for x in n if x["media"] == m)["start"] == pytest.approx(33, abs=1)
+    with pytest.raises(ValueError, match="sound"):
+        srv.call("multicam", ids=[proj[1], proj[2]])
+
+
+def test_split_screen(srv, proj):
+    srv.call("op", ops=[dict(op="add_sequence", name="L", width=1280, height=720), dict(op="add_media", media=proj[1])])
+    v2 = P(srv)[1]["tracks"][1]["id"]
+    srv.call("op", ops=[dict(op="add_media", media=proj[2], track=v2)])
+    ids = [x["id"] for t in P(srv)[1]["tracks"] for x in t["clips"] if x["kind"] == "video"]
+    srv.call("layout", ids=ids, kind="side by side")
+    g = [np.array(srv.call("geometry", clip=i, frame=10)) for i in ids]
+    c = sorted(float(q[:, 0].mean()) for q in g)
+    assert c == pytest.approx([0.25, 0.75], abs=0.01)
+
+
+def test_thumbnail_text_settings_are_used(srv, proj):
+    import cv2
+    srv.call("op", ops=[dict(op="add_sequence", name="T", width=1280, height=720), dict(op="add_media", media=proj[1])])
+    f = lambda **k: cv2.imread(srv.call("thumbs.save", frame=10, **k)).astype(int)
+    plain, red = f(), f(text="Hello", style=dict(size=200, color="#ff0000", font="Caveat-600"), y=0.0)
+    assert plain.shape == (720, 1280, 3)
+    n = (red[..., 2] - red[..., 1] > 200) & (np.abs(red - plain).max(2) > 60)
+    assert n.sum() > 3000
+    assert srv.call("thumbs.save", frame=10, text="Hello", preview=True).startswith("data:image/jpeg")

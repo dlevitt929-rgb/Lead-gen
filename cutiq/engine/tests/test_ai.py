@@ -176,11 +176,36 @@ def test_themes_come_from_the_words(analysed):
      dict(duration=180, shorts=3, captions=True, clean_audio=True, colour=True, music="ambient")),
     ("Turn this hour of footage into a 90 second travel video for TikTok with upbeat music", dict(duration=90, music="upbeat", aspect="9:16")),
     ("Make a square one and a half minute promo without music and no subtitles", dict(duration=90, aspect="1:1", music="none", captions=False)),
-    ("A 60-second emotional reel about loneliness", dict(duration=60, aspect="9:16"))])
+    ("A 60-second emotional reel about loneliness", dict(duration=60, aspect="9:16")),
+    ("Create a 30 second emotional documentary about loneliness with subtitles and quiet music and two shorts", dict(duration=30, topic="loneliness", shorts=2, captions=True))])
 def test_brief_parsing(text, want):
     got = brief.parse(text)
     assert {k: got.get(k) for k in want} == want
-    if "documentary" in text:
+    if "cinematic documentary" in text:
         assert {"cinematic", "documentary"} <= set(got["styles"]) and "16:9" == got.get("aspect", "16:9")
     if "loneliness" in text:
         assert "loneliness" in got["topic"]
+
+
+def test_interviews_work_without_a_speech_model(core_models, clips, tmp_path):
+    """Nobody has to download a speech model first: whole spoken passages are used, never cut in the middle of a sentence."""
+    import footage
+    from conftest import add
+    if "interview_a" not in clips:
+        pytest.skip("espeak-ng not installed")
+    p, truth = M.new_project("No words", 1280, 720, 30), {}
+    for n in ("interview_a", "interview_b"):
+        f = tmp_path / f"{n}_other.mkv"
+        footage.ff("-i", clips[n][0], "-c", "copy", "-metadata", "title=copy", f)
+        p, i = add(p, f)
+        AN.analyse(p["media"][i], stages=("sound", "visual"))
+        truth[i] = clips[n][1]
+    r = DI.create(p, dict(duration=30, styles=["documentary"], variants=1, shorts=1, music="none", prompt="x"))
+    s = r["sequences"][0]
+    v = next(t for t in s["tracks"] if t["role"] == "dialogue")["clips"]
+    assert 22 <= M.seq_len(s) / 30 <= 35 and {c["media"] for c in v} == set(truth)
+    assert any("speech model" in n for n in r["notes"])
+    for c in v:
+        a, z = c["in"], c["in"] + c["dur"] / 30
+        for q in truth[c["media"]]:
+            assert not (q["s"] + 0.15 < a < q["e"] - 0.15 or q["s"] + 0.15 < z < q["e"] - 0.15), (a, z, q["s"], q["e"])

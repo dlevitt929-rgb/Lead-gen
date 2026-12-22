@@ -359,15 +359,20 @@ def slip(p, id, secs):
 def slide(p, id, delta):
     """Move a clip between its neighbours: the left one gets longer as the right one gets shorter."""
     s, g = _group(p, [id])
-    for t, c in g:
-        l = next((x for x in t["clips"] if end(x) == c["start"]), None)
-        r = next((x for x in t["clips"] if x["start"] == end(c)), None)
-        if not l or not r:
-            raise ValueError("A slide edit needs a touching clip on both sides.")
-        d = max(1 - l["dur"], min(int(delta), r["dur"] - 1))
-        _cut_right(p, l, -d, s["fps"])
-        _cut_left(r, d, s["fps"])
-        c["start"] += d
+    near = lambda t, c: (next((x for x in t["clips"] if end(x) == c["start"]), None), next((x for x in t["clips"] if x["start"] == end(c)), None))
+    d, sides = int(delta), {c["id"]: near(t, c) for t, c in g}
+    if None in sides[id]:
+        raise ValueError("A slide edit needs a touching clip on both sides.")
+    for l, r in sides.values():
+        d = max(1 - l["dur"] if l else d, min(d, r["dur"] - 1 if r else d))
+    for t, c in g:  # linked sound moves along; it may have nothing next to it
+        l, r = sides[c["id"]]
+        if l:
+            _cut_right(p, l, -d, s["fps"])
+        if r:
+            _cut_left(r, d, s["fps"])
+        c["start"] = max(0, c["start"] + d)
+        _carve(p, t, c["start"], end(c), s["fps"], {c["id"]})
 
 
 @op
@@ -423,8 +428,20 @@ def delete(p, ids, ripple=False, linked=True):
                 spans[-1][1] = max(b, spans[-1][1])
             else:
                 spans.append([a, b])
+        # Removing something that lay over the main picture must not cut time out of what is underneath it.
+        main = next((t for t in s["tracks"] if t["kind"] == "video" and not t["locked"]), None)
+        under = [] if main is None or any(t is main for t, _ in g) else sorted((c["start"], end(c)) for c in main["clips"])
         for a, b in reversed(spans):
-            _close(p, s, a, b)
+            free, x = [], a
+            for u, v in under:
+                if v > x and u < b:
+                    if u > x:
+                        free.append((x, u))
+                    x = v
+            if x < b:
+                free.append((x, b))
+            for u, v in reversed(free):
+                _close(p, s, u, v)
 
 
 def _close_track(p, s, t, a, b):

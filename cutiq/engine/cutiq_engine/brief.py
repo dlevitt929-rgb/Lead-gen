@@ -74,7 +74,7 @@ def parse(prompt: str) -> dict:
     if re.search(r"colou?r", t):
         out["colour"] = True
     about = re.findall(r"(?:about|on the (?:topic|theme|subject) of|focus(?:ing|ed)? on|talks? about|related to|mention(?:s|ing)?)\s+([^.,;!?]+)", main)
-    topic = " ".join(about)
+    topic = " ".join(re.split(r"\s+(?:with|using|in (?:a|an|the) \w+ style|for (?:instagram|tiktok|youtube|reels)|and (?:add|use|include|make|create|clean|remove))\b", a)[0] for a in about)
     if not topic:
         s = {stem(w) for w in content(main)}
         topic = " ".join(k for k, v in CONCEPT_WORDS.items() if k in s or stem(k) in s and k not in ("work", "change", "home", "travel", "sport"))

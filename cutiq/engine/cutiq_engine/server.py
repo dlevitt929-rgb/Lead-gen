@@ -120,7 +120,7 @@ def build(token: str, ui: Path | None, on_quit=None) -> web.Application:
         f = int(float(req.query.get("f", 0)))
         if "h" not in req.query:
             svc.playhead, svc.last = f, time.time()
-        b = await run(svc.preview.frame, req.query.get("s"), f)
+        b = await run(svc.preview.ungraded if req.query.get("before") else svc.preview.frame, req.query.get("s"), f)
         if "h" in req.query:
             import cv2, numpy as np
             from .preview import jpeg

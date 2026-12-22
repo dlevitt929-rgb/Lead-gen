@@ -43,11 +43,19 @@ class Preview:
             a, b = sec * s["fps"], (sec + 1) * s["fps"]
             parts = [[t["hidden"], t["solo"], [c for i, c in enumerate(t["clips"]) if end(c) > a and c["start"] < b or i + 1 < len(t["clips"]) and t["clips"][i + 1]["transition"] and a - 200 < end(c) <= b]] for t in s["tracks"] if t["kind"] != "audio"]
             nested = [p["sequences"][c["seq"]] for q in parts for c in q[2] if c["kind"] == "sequence"]
-            ms = {c.get("media"): p["media"].get(c.get("media"), {}).get("space") for q in parts for c in q[2]}
+            ms = {m: p["media"].get(m, {}).get("space") for q in parts for c in q[2] if (m := c.get("media"))}
             from .media import has_proxy
             px = sorted(str(m) for m in ms if m in p["media"] and has_proxy(p["media"][m]))
             self.keys[k] = hashlib.sha1(json.dumps([2, s["width"], s["height"], s["fps"], s["bg"], self.comp.height, parts, nested, ms, px], sort_keys=True, default=str).encode()).hexdigest()
         return self.keys[k]
+
+    def ungraded(self, sid, f):
+        """The same frame without colour work, for before/after comparison."""
+        with self.lock:
+            p = self._sync()
+            s = p["sequences"][sid or p["active"]]
+            s = dict(s, tracks=[dict(t, clips=[dict(c, color={}, enabled=c["enabled"] and c["kind"] != "adjustment") for c in t["clips"]]) for t in s["tracks"]])
+            return jpeg(self.comp.frame(s, max(0, min(int(f), max(0, seq_len(s) - 1)))))
 
     def frame(self, sid, f, q=86, raw=False):
         with self.lock:
