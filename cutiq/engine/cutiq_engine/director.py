@@ -517,7 +517,7 @@ def assemble(p, items, b, name, brolls=(), music=None, look=None, cancel=None, p
         set_captions({"sequences": {s["id"]: s}, "active": s["id"], "media": {}}, caption_clips(dict(p, media=dict(p["media"])), s, b["caption_style"] or default_caption(b)), s["id"])
     if extras and main:
         d = min(1.0, main[0]["dur"] / fps / 3)
-        if CALM & set(b["styles"]):
+        if CALM & set(b["styles"]) and H <= W:  # phone videos start at once: their first frame is often the cover
             main[0]["kf"]["opacity"] = [dict(t=0.0, v=0.0, ease="out"), dict(t=d, v=1.0, ease="linear")]
         L = main[-1]["dur"] / fps
         main[-1]["kf"]["opacity"] = main[-1]["kf"].get("opacity", []) + [dict(t=max(d + 0.05, L - min(1.2, L / 3)), v=1.0, ease="in"), dict(t=L, v=0.0, ease="linear")]
