@@ -8,8 +8,9 @@ Last updated 22 December 2026. Nothing here is estimated: every number comes fro
 
 | Where | Engine tests | Interface checks | Desktop app |
 |---|---|---|---|
-| Linux (development computer) | all pass | 74 of 74 | 7 of 7 |
-CI_ROWS
+| Linux (development computer) | 232 pass | 74 of 74 | 7 of 7 |
+| Windows (GitHub Actions, windows-latest) | 232 pass | 74 of 74 | 7 of 7, twice |
+| macOS 15, Apple Silicon (GitHub Actions) | 232 pass | 74 of 74 | 7 of 7, twice |
 
 - **Engine tests** cover import, timeline commands, effects, colour, sound, analysis, story choices, privacy tools, saving and export. Exported files are checked with FFprobe and by decoding their frames. Six combinations are skipped on purpose because another test covers them.
 - **Interface checks** click, drag and type in the real interface with the real engine behind it.
@@ -24,11 +25,11 @@ CI_ROWS
 | Step | Result |
 |---|---|
 | Import | 100 clips in 10 seconds |
-| Analysis, transcripts, three versions and three Reels | 4 min 8 s the first time, with other tests running. 26 s when the analysis already exists |
-| Film | 164 seconds of the 180 requested, from 43 different clips, 49 captions, music |
+| Analysis, transcripts, three versions and three Reels | 3 min 58 s the first time. 26 s when the analysis already exists |
+| Film | 164 seconds of the 180 requested, from 44 different clips, 49 captions, music |
 | Reels | 27.9, 29.2 and 29.9 seconds, vertical, each from 7 or 8 clips, no statement used twice |
-| Export of the film | 6 min 14 s, also with other tests running |
-| Export of each Reel | about 1 minute |
+| Export of the film | 5 min 13 s, checked: 4,930 frames as expected, sound at -18 LUFS |
+| Export of each Reel | about 50 seconds |
 
 What the story did well: it opened with "I lost my job in March, and I told nobody for two months" and closed with "I hope that somebody watching this feels a little less alone tonight". It left out the lines about shop hours, a phone battery and a road closure without being told to.
 
@@ -62,6 +63,8 @@ Word error rate: the share of words that were wrong, missing or added. Lower is 
 - Reels used only one recording each, which gave 5-second videos from folders of short clips. They now combine several.
 - Reels could part a question from its answer.
 - Deleting an overlay and closing the gap cut the main footage underneath.
+- Subtitles in vertical videos could cover the speaker's mouth.
+- The first analysis on a new computer indexed every font, which made the assistant seem stuck on a Mac.
 - On Mac, changing the pitch or disguising a voice gave silence.
 
 ## Not tested

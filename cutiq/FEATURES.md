@@ -104,7 +104,7 @@ The tests used generated video: drawn faces, computer voices and moving patterns
 
 | Feature | State |
 |---|---|
-| Windows and Mac installers, shortcuts, one-file packages | CI_STATE |
+| Windows and Mac installers, shortcuts, one-file packages | Tested on clean Windows and macOS 15 computers. The packages are not signed, so the system shows a warning the first time |
 | Model download manager, first-launch guide | Tested |
 | Intel Macs | Missing: the AI components no longer support them |
 | Automatic updates | Missing |
