@@ -230,7 +230,8 @@ def build(token: str, ui: Path | None, on_quit=None) -> web.Application:
 
     async def down(app):
         await run(svc.close)  # save first: a window that is already gone must not delay it
-        await asyncio.wait([asyncio.ensure_future(w.close()) for w in socks] or [asyncio.sleep(0)], timeout=0.4)
+        if socks:
+            await asyncio.wait([asyncio.ensure_future(w.close()) for w in list(socks)], timeout=0.4)
         pool.shutdown(wait=False)
     app.on_startup.append(up)
     app.on_shutdown.append(down)

@@ -188,3 +188,28 @@ def test_vocal_separation_basic(tmp_path, project):
     x = lambda w: mix(apply(p, [dict(op="update", ids=ids, patch=dict(audio=dict(fx=dict(separate=w))))])[0])
     a, b = x("vocals"), x("music")
     assert band(a, 480, 520) - band(a, 1280, 1320) > 15 and band(b, 1280, 1320) - band(b, 480, 520) > 10
+
+
+def test_pitch_and_disguise_without_rubber_band(tone, monkeypatch):
+    """The Mac build of FFmpeg has no Rubber Band."""
+    monkeypatch.setattr(AU, "_available", lambda: set())
+    p, c = tone
+    pk = lambda x: np.argmax(np.abs(np.fft.rfft(x[:, 0] * np.hanning(len(x))))) / (len(x) / SR)
+    for semis in (7, -5, 12):
+        q, _ = apply(p, [dict(op="update", ids=[c], patch=dict(audio=dict(pitch=semis)))])
+        y = mix(q)
+        assert pk(y) == pytest.approx(440 * 2 ** (semis / 12), rel=0.01) and rms(y) == pytest.approx(rms(mix(p)), abs=2)
+    q, _ = apply(p, [dict(op="update", ids=[c], patch=dict(audio=dict(fx=dict(anonymise=0.6))))])
+    assert rms(mix(q)) > rms(mix(p)) - 12 and pk(mix(q)) < 370
+
+
+def test_every_filter_and_encoder_exists():
+    """Different computers get different FFmpeg builds; a missing part must be noticed here, not by silence in a film."""
+    import re, subprocess
+    from cutiq_engine.config import ffmpeg
+    from cutiq_engine.export import FORMATS
+    fx = dict(wind=0.5, gate={}, enhance=1, eq=[dict(f=100, g=1)], deess=0.5, comp={}, anonymise=0.5, reverb=0.5, limiter=1)
+    used = {f.split("=")[0] for f in AU.filters(fx, 3)} | {"atempo", "areverse", "volume", "alimiter", "aresample", "scale", "palettegen", "paletteuse", "split"}
+    assert not used - AU._available()
+    enc = {l.split()[1] for l in subprocess.run([ffmpeg(), "-hide_banner", "-encoders"], capture_output=True, text=True).stdout.splitlines() if len(l.split()) > 2}
+    assert not {f[k] for f in FORMATS.values() for k in "va" if f[k]} - enc

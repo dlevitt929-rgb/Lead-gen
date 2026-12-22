@@ -39,20 +39,25 @@ jobs:
           mkdir -p "$CUTIQ_SHOTS"
           .runtime/uv-*/${{ matrix.uv }} pip install -q --python ${{ matrix.py }} pytest pytest-xdist
           if ! command -v ffprobe; then if [ "$RUNNER_OS" = Windows ]; then choco install ffmpeg -y --no-progress > /dev/null; else brew install -q ffmpeg; fi; fi
+          if [ "$RUNNER_OS" = Windows ]; then choco install espeak-ng -y --no-progress > /dev/null && cygpath -w "/c/Program Files/eSpeak NG" >> "$GITHUB_PATH"; else brew install -q espeak-ng; fi
           cd app && npm ci --no-audit --no-fund && npm install --no-save --no-audit --no-fund playwright
       - name: Engine tests
+        if: "!cancelled()"
         run: cd engine && ../${{ matrix.py }} -m pytest -q -n 3 --dist loadfile tests
       - name: Desktop app from the installer
+        if: "!cancelled()"
         run: cd app && node tests/shell.cjs "../${{ matrix.exe }}" .
       - name: Interface in simple browser tests
         continue-on-error: true
         run: cd app && npx playwright install chromium && CUTIQ_PYTHON="$PWD/../${{ matrix.py }}" node tests/ui.cjs timeline
       - name: Build the installer package
+        if: "!cancelled()"
         env: { CSC_IDENTITY_AUTO_DISCOVERY: "false" }
         run: |
           mkdir -p app/build-bin/${{ matrix.bin }} && cp .runtime/uv-*/${{ matrix.uv }} app/build-bin/${{ matrix.bin }}/
           cd app && npx vite build && npx electron-builder ${{ matrix.args }} --publish never && ls -la release
       - name: Packaged app, first launch
+        if: "!cancelled()"
         run: cd app && node tests/shell.cjs "${{ matrix.packed }}"
       - uses: actions/upload-artifact@v4
         if: always()

@@ -3,7 +3,7 @@
 Downloads (all pinned and checked against known fingerprints): Python packages from pypi.org and Electron from github.com.
 Nothing is written outside this folder except the shortcut. Running it again repairs or updates the installation.
 """
-import argparse, hashlib, os, platform, shutil, stat, subprocess, sys, tempfile, time, urllib.request, zipfile
+import argparse, base64, hashlib, os, platform, shutil, stat, subprocess, sys, tempfile, time, urllib.request, zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -115,9 +115,11 @@ def shortcut(where=None):
     print("3/3  Shortcut", flush=True)
     exe, app, icon = electron_bin(), ROOT / "app", ROOT / "app" / "electron"
     if WIN:
-        q = lambda s: "'" + str(s).replace("'", "''") + "'"
-        s = f"$d={q(where) if where else '[Environment]::GetFolderPath(''Desktop'')'.replace(chr(39) * 2, chr(39))};$l=(New-Object -ComObject WScript.Shell).CreateShortcut((Join-Path $d 'CUTIQ.lnk'));$l.TargetPath={q(exe)};$l.Arguments={q(chr(34) + str(app) + chr(34))};$l.WorkingDirectory={q(ROOT)};$l.IconLocation={q(icon / 'icon.ico')};$l.Save()"
-        ok = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", s]).returncode == 0
+        ps = """$d = if ($env:CQ_DIR) { $env:CQ_DIR } else { [Environment]::GetFolderPath('Desktop') }
+$l = (New-Object -ComObject WScript.Shell).CreateShortcut((Join-Path $d 'CUTIQ.lnk'))
+$l.TargetPath = $env:CQ_EXE; $l.Arguments = '"' + $env:CQ_APP + '"'; $l.WorkingDirectory = $env:CQ_ROOT; $l.IconLocation = $env:CQ_ICON; $l.Save()"""
+        env = dict(os.environ, CQ_DIR=str(where or ""), CQ_EXE=str(exe), CQ_APP=str(app), CQ_ROOT=str(ROOT), CQ_ICON=str(icon / "icon.ico"))
+        ok = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-EncodedCommand", base64.b64encode(ps.encode("utf-16-le")).decode()], env=env).returncode == 0
         print("   CUTIQ is on your desktop" if ok else "   No desktop shortcut could be made. Start CUTIQ with 'Start CUTIQ (Windows).bat'.")
     elif MAC:
         a = Path(where or Path.home() / "Applications") / "CUTIQ.app"

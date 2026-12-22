@@ -1,12 +1,12 @@
 """Audio engine: per-clip processing (cached), sample-accurate mixing, ducking, metering, beats and synchronisation."""
 from __future__ import annotations
-import hashlib, json, math, os, threading
+import hashlib, json, math, os, subprocess, threading
 from functools import lru_cache
 import numpy as np
 import soundfile as sf
 from scipy import signal
 from . import media as MD
-from .config import SR, cache, run_ffmpeg
+from .config import SR, cache, ffmpeg, run_ffmpeg
 from .model import clip_media, consumed, end, kf_value, src_span
 
 FX_DEFAULTS = dict(isolate=0.0, denoise=0.0, wind=0.0, echo=0.0, enhance=False, eq=[], comp=None, limiter=False, gate=None, deess=0.0,
@@ -113,6 +113,19 @@ def _process_blocks(src, dst, fn, cancel=None, block=30.0, lap=1.0):
             pos += b
 
 
+@lru_cache(maxsize=1)
+def _available() -> set:
+    r = subprocess.run([ffmpeg(), "-hide_banner", "-filters"], capture_output=True, text=True, errors="replace")
+    return {q[1] for q in (l.split() for l in r.stdout.splitlines()) if len(q) > 2}
+
+
+def shift(ratio, formants=False) -> list[str]:
+    """Change pitch and keep the length. Some FFmpeg builds (the Mac one) come without Rubber Band; there the sound is resampled and stretched back."""
+    if "rubberband" in _available():
+        return [f"rubberband=pitch={ratio:.5f}" + (":formant=shifted" if formants else "")]
+    return [f"asetrate={SR * ratio:.0f}", f"aresample={SR}", f"atempo={1 / ratio:.6f}"]
+
+
 def filters(fx: dict, pitch=0.0) -> list[str]:
     out = []
     if fx.get("wind"):
@@ -131,10 +144,10 @@ def filters(fx: dict, pitch=0.0) -> list[str]:
         out.append(f"acompressor=threshold={min(1, max(0.001, float(db(c.get('threshold', -20))))):.4f}:ratio={min(20, max(1, c.get('ratio', 3)))}:attack={min(2000, max(0.1, c.get('attack', 15)))}"
                    f":release={min(9000, max(1, c.get('release', 200)))}:makeup={min(64, max(1, float(db(c.get('makeup', 0))))):.3f}")
     if pitch:
-        out.append(f"rubberband=pitch={2 ** (pitch / 12):.5f}")
+        out += shift(2 ** (pitch / 12))
     if fx.get("anonymise"):  # lower pitch and formants together, then blur the fine voice print with a short chorus
         a = fx["anonymise"]
-        out += [f"rubberband=pitch={2 ** (-(3 + 3.5 * a) / 12):.4f}:formant=shifted", f"vibrato=f=5.5:d={0.12 + 0.2 * a:.2f}", "aecho=0.9:0.5:11|17:0.35|0.25", "lowpass=f=4800"]
+        out += [*shift(2 ** (-(3 + 3.5 * a) / 12), True), f"vibrato=f=5.5:d={0.12 + 0.2 * a:.2f}", "aecho=0.9:0.5:11|17:0.35|0.25", "lowpass=f=4800"]
     if fx.get("reverb"):
         r = fx["reverb"]
         out.append(f"aecho=0.95:{0.5 + 0.35 * r:.2f}:23|37|53|79|113:{'|'.join(f'{v * r:.2f}' for v in (0.42, 0.36, 0.3, 0.24, 0.18))}")
