@@ -229,11 +229,10 @@ def build(token: str, ui: Path | None, on_quit=None) -> web.Application:
         state["loop"] = asyncio.get_running_loop()
 
     async def down(app):
-        for w in list(socks):
-            await w.close()
-        await run(svc.close)
+        await run(svc.close)  # save first: a window that is already gone must not delay it
+        await asyncio.wait([asyncio.ensure_future(w.close()) for w in socks] or [asyncio.sleep(0)], timeout=0.4)
         pool.shutdown(wait=False)
     app.on_startup.append(up)
-    app.on_cleanup.append(down)
+    app.on_shutdown.append(down)
     app["svc"] = svc
     return app

@@ -1,0 +1,24 @@
+appId: local.cutiq.app
+productName: CUTIQ
+copyright: CUTIQ, GPL-3.0-or-later
+directories: { output: release, buildResources: electron }
+files: ["electron/**", "package.json", "!node_modules/**"]
+asar: true
+npmRebuild: false
+publish: null
+extraResources:
+  - { from: dist, to: ui }
+  - { from: ../engine, to: engine, filter: ["cutiq_engine/**", "requirements.lock", "!**/__pycache__/**"] }
+  - { from: "build-bin/${os}", to: bin }
+  - { from: .., to: licences, filter: ["LICENSE", "THIRD_PARTY_LICENSES.md"] }
+win: { target: [{ target: nsis, arch: [x64] }], icon: electron/icon.ico }
+nsis: { oneClick: false, perMachine: false, allowToChangeInstallationDirectory: true, createDesktopShortcut: true, shortcutName: CUTIQ, deleteAppDataOnUninstall: false }
+mac:
+  target: [{ target: dmg, arch: [arm64] }]
+  icon: electron/icon.png
+  category: public.app-category.video
+  minimumSystemVersion: "15.0"
+  identity: "-"
+  hardenedRuntime: false
+  extendInfo: { NSMicrophoneUsageDescription: CUTIQ records voice-overs when you press the record button. }
+linux: { target: [AppImage], icon: electron/icon.png, category: AudioVideo }

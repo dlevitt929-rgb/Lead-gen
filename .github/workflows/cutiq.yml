@@ -1,0 +1,59 @@
+# Builds and checks CUTIQ (the video editor in /cutiq) on Windows and macOS. Nothing is published: the installers are kept as run artifacts.
+name: CUTIQ
+on:
+  workflow_dispatch:
+  push:
+    paths: [".github/workflows/cutiq.yml", "cutiq/installer/**", "cutiq/app/electron/**", "cutiq/app/electron-builder.yml", "cutiq/engine/requirements.lock", "cutiq/*.bat", "cutiq/*.command"]
+permissions: { contents: read }
+concurrency: { group: "cutiq-${{ github.ref }}", cancel-in-progress: true }
+defaults: { run: { shell: bash, working-directory: cutiq } }
+env: { CUTIQ_NO_START: "1", CUTIQ_TEST_CACHE: "${{ github.workspace }}/.cutiq-test", CUTIQ_SHOTS: "${{ github.workspace }}/.cutiq-shots" }
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: windows-latest, name: Windows, py: .venv/Scripts/python.exe, exe: .runtime/electron/electron.exe, uv: uv.exe, bin: win, args: --win nsis, out: "*.exe", packed: release/win-unpacked/CUTIQ.exe }
+          - { os: macos-15, name: macOS, py: .venv/bin/python, exe: .runtime/electron/Electron.app/Contents/MacOS/Electron, uv: uv, bin: mac, args: --mac dmg, out: "*.dmg", packed: release/mac-arm64/CUTIQ.app/Contents/MacOS/CUTIQ }
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - name: Install with the double-click installer (Windows)
+        if: runner.os == 'Windows'
+        shell: cmd
+        run: call "Install CUTIQ (Windows).bat" < nul
+      - name: Install with the double-click installer (macOS)
+        if: runner.os == 'macOS'
+        run: ./"Install CUTIQ (Mac).command" < /dev/null
+      - name: Check the shortcut
+        run: |
+          if [ "$RUNNER_OS" = Windows ]; then powershell -NoProfile -Command "\$s=(New-Object -ComObject WScript.Shell).CreateShortcut((Join-Path ([Environment]::GetFolderPath('Desktop')) 'CUTIQ.lnk')); \$s.TargetPath; \$s.Arguments; if (!(Test-Path \$s.TargetPath)) { exit 1 }"
+          else cat ~/Applications/CUTIQ.app/Contents/MacOS/CUTIQ; plutil -lint ~/Applications/CUTIQ.app/Contents/Info.plist; ls ~/Applications/CUTIQ.app/Contents/Resources; fi
+      - name: Test tools
+        run: |
+          mkdir -p "$CUTIQ_SHOTS"
+          .runtime/uv-*/${{ matrix.uv }} pip install -q --python ${{ matrix.py }} pytest pytest-xdist
+          if ! command -v ffprobe; then if [ "$RUNNER_OS" = Windows ]; then choco install ffmpeg -y --no-progress > /dev/null; else brew install -q ffmpeg; fi; fi
+          cd app && npm ci --no-audit --no-fund && npm install --no-save --no-audit --no-fund playwright
+      - name: Engine tests
+        run: cd engine && ../${{ matrix.py }} -m pytest -q -n 3 --dist loadfile tests
+      - name: Desktop app from the installer
+        run: cd app && node tests/shell.cjs "../${{ matrix.exe }}" .
+      - name: Interface in simple browser tests
+        continue-on-error: true
+        run: cd app && npx playwright install chromium && CUTIQ_PYTHON="$PWD/../${{ matrix.py }}" node tests/ui.cjs timeline
+      - name: Build the installer package
+        env: { CSC_IDENTITY_AUTO_DISCOVERY: "false" }
+        run: |
+          mkdir -p app/build-bin/${{ matrix.bin }} && cp .runtime/uv-*/${{ matrix.uv }} app/build-bin/${{ matrix.bin }}/
+          cd app && npx vite build && npx electron-builder ${{ matrix.args }} --publish never && ls -la release
+      - name: Packaged app, first launch
+        run: cd app && node tests/shell.cjs "${{ matrix.packed }}"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: "CUTIQ-${{ matrix.name }}", path: "cutiq/app/release/${{ matrix.out }}\n.cutiq-shots", retention-days: 14, if-no-files-found: warn }

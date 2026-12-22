@@ -21,7 +21,7 @@ def main():
         stop = asyncio.Event()
         loop = asyncio.get_running_loop()
         app = build(token, a.ui, stop.set)
-        r = web.AppRunner(app, access_log=None)
+        r = web.AppRunner(app, access_log=None, shutdown_timeout=0.5)
         await r.setup()
         site = web.TCPSite(r, "127.0.0.1", a.port)
         await site.start()
