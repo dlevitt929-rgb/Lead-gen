@@ -1,0 +1,186 @@
+"""Analysis, scoring and automatic editing on footage whose content is known."""
+import re
+import numpy as np, pytest
+from cutiq_engine import analyze as AN, brief, director as DI, model as M, scoring as SC
+from cutiq_engine.ops import apply
+from helpers import *
+
+
+@pytest.fixture(scope="module")
+def doc(analysed):
+    p, ids = analysed
+    r = DI.create(p, dict(prompt="Create a 40 second documentary about loneliness", topic="loneliness", duration=40, styles=["documentary"], shorts=2, variants=3))
+    q, _ = apply(p, [dict(op="add_media_item", item=m) for m in r["media"]] + [dict(op="add_sequence", sequence=s) for s in r["sequences"]])
+    return q, ids, r
+
+
+def said(s, role="dialogue"):
+    return [c for t in s["tracks"] if t["role"] == role for c in t["clips"]]
+
+
+def test_shot_detection_is_frame_accurate(core_models, clips, project):
+    p, m = add(project, clips["cuts"][0])
+    AN.analyse(p["media"][m])
+    v = AN.load(p["media"][m], "visual")
+    assert [round(s[0] * 30) for s in v["shots"]] == [0, 60, 100, 130]
+
+
+def test_quality_scores_rank_footage_correctly(analysed):
+    p, ids = analysed
+    q = {k: SC.pic_scores(p["media"][ids[k]], 0.5, 4) for k in ("good", "blurry", "shaky", "dark")}
+    assert q["good"]["sharpness"] > q["blurry"]["sharpness"] + 25 and q["good"]["stability"] > q["shaky"]["stability"] + 40 and q["good"]["exposure"] > q["dark"]["exposure"] + 50, q
+    C = SC.candidates([p["media"][ids[k]] for k in ("good", "blurry", "shaky", "dark")], DI.full_brief(dict(styles=["travel"])), {})
+    best = {k: max((c["score"] for c in C if c["media"] == ids[k]), default=0) for k in ("good", "blurry", "shaky", "dark")}
+    assert best["good"] > max(best["blurry"], best["shaky"], best["dark"]) + 5, best
+
+
+def test_duplicate_shots_are_recognised(analysed):
+    p, ids = analysed
+    C = SC.candidates([p["media"][i] for i in ids.values()], DI.full_brief(dict(styles=["travel"])), {})
+    dup = {c["media"] for c in C if c.get("dup_of")}
+    assert (ids["good_copy"] in dup) != (ids["good"] in dup) and ids["other"] not in dup
+
+
+def test_candidates_explain_themselves(analysed):
+    p, ids = analysed
+    C = [SC.public(c) for c in SC.candidates([p["media"][ids["interview_a"]], p["media"][ids["interview_b"]]], DI.full_brief(dict(topic="loneliness", styles=["documentary"])), {})]
+    for c in C:
+        assert 0 <= c["score"] <= 100 and c["reason"] and c["end"] > c["start"] and all(0 <= v <= 100 for v in c["scores"].values())
+    top = " ".join(c["text"] for c in C if c["kind"] == "dialogue")[:400]
+    rank = lambda w: next(i for i, c in enumerate(C) if w in c["text"])
+    assert rank("alone") < rank("parking") and rank("alone") < rank("cables"), top
+
+
+def test_marks_are_respected(analysed):
+    p, ids = analysed
+    ms, b = [p["media"][ids["interview_a"]]], DI.full_brief(dict(duration=20, styles=["documentary"], variants=1, captions=False, music="none"))
+    C = SC.candidates(ms, b, {})
+    best = next(c for c in C if c["kind"] == "dialogue")
+    q, _ = apply(p, [dict(op="mark_clip", key=best["key"], mark="reject")])
+    r = DI.create(q, dict(b, media=[ids["interview_a"]]))
+    assert best["text"] not in " ".join((c["ai"] or {}).get("text", "") for c in said(r["sequences"][0]))
+    weak = next(c for c in reversed(C) if c["kind"] == "dialogue" and "parking" in c["text"])
+    q, _ = apply(p, [dict(op="mark_clip", key=weak["key"], mark="lock")])
+    r = DI.create(q, dict(b, media=[ids["interview_a"]]))
+    assert "parking" in " ".join((c["ai"] or {}).get("text", "") for c in said(r["sequences"][0]))
+
+
+def test_documentary_structure(doc):
+    q, ids, r = doc
+    A = r["sequences"][:3]
+    assert len(r["sequences"]) == 5 and len({s["name"] for s in A}) == 3
+    keys = []
+    for s in A:
+        L = M.seq_len(s) / s["fps"]
+        assert 28 <= L <= 46, L
+        cs = said(s)
+        text = " ".join((c["ai"] or {}).get("text", "") for c in cs)
+        keys.append(tuple((c["media"], round(c["in"], 1)) for c in cs))
+        assert "parking" not in text and "cables" not in text and "is this thing on" not in text, text
+        assert text.count("asking for help is not a weakness") <= 1
+        assert re.search("alone|nobody called|best friend|community", text)
+        roles = {t["role"]: t["clips"] for t in s["tracks"]}
+        assert roles["music"] and roles["captions"] and roles["broll"]
+        assert not {ids["blurry"], ids["dark"], ids["shaky"]} & {c["media"] for t in s["tracks"] for c in t["clips"]}
+        assert [c["ai"]["section"] for c in cs if c.get("ai") and c["ai"].get("section")][0] == "hook"
+    assert len(set(keys)) >= 2  # the alternatives really differ
+    assert len({k[0] for k in keys}) == 3  # and open on different lines
+
+
+def test_no_sentence_is_cut_in_half(doc):
+    q, ids, r = doc
+    for s in r["sequences"]:
+        for c in said(s):
+            a, b = c["in"], c["in"] + M.src_span(c, s["fps"])
+            for w in M.speech_words(AN.load(q["media"][c["media"]], "transcript")):
+                assert not (w["s"] + 0.03 < a < w["e"] - 0.03 or w["s"] + 0.03 < b < w["e"] - 0.03), (w, a, b)
+            S = [x for x in AN.sentences(q["media"][c["media"]]) if x["e"] > a + 0.1 and x["s"] < b - 0.1]
+            assert S and S[0]["s"] >= a - 0.1 and S[-1]["e"] <= b + 0.1
+
+
+def test_music_ends_with_the_picture_and_captions_match_speech(doc):
+    q, _, r = doc
+    s = r["sequences"][0]
+    mu = next(t["clips"] for t in s["tracks"] if t["role"] == "music")
+    assert max(M.end(c) for c in mu) <= M.seq_len(s) and mu[-1]["audio"]["fade_out"] > 0
+    W = DI.timeline_words(q, s)
+    for c in next(t["clips"] for t in s["tracks"] if t["role"] == "captions"):
+        first = c["text"]["content"].split()[0].strip(".,").lower()
+        near = [w for w in W if abs(w["s"] * s["fps"] - c["start"]) < 6]
+        assert any(w["w"].strip(".,").lower() == first for w in near), c["text"]["content"]
+
+
+def test_shorts_are_vertical_and_do_not_repeat(doc):
+    q, _, r = doc
+    S = r["sequences"][3:]
+    used = []
+    for s in S:
+        assert (s["width"], s["height"]) == (1080, 1920) and 6 < M.seq_len(s) / s["fps"] < 40
+        m = s["info"]["meta"]
+        assert m["titles"] and m["description"] and m["hashtags"] and "viral" not in str(m).lower()
+        for c in said(s):
+            a = (c["media"], c["in"], c["in"] + M.src_span(c, s["fps"]))
+            assert not any(u[0] == a[0] and u[1] < a[2] - 0.2 and u[2] > a[1] + 0.2 for u in used)
+            used.append(a)
+
+
+def test_vertical_reframing_keeps_the_face(doc):
+    from cutiq_engine import models
+    from cutiq_engine.compositor import Compositor
+    q, _, r = doc
+    s = r["sequences"][3]
+    import copy
+    s = copy.deepcopy(s)
+    for t in s["tracks"]:
+        t["hidden"] = t["role"] in ("captions", "broll")
+    c = Compositor(q, 540)
+    ok = n = 0
+    for f in range(10, M.seq_len(s), 45):
+        im, n = c.frame(s, f), n + 1
+        d = models.detect_faces(im)
+        ok += any(0.25 < (x[0] + x[2] / 2) / (im.shape[1] if x[2] > 1 else 1) < 0.75 for x in d)
+    assert ok / n > 0.85, (ok, n)
+
+
+def test_regenerate_changes_only_that_section(doc):
+    q, _, r = doc
+    s = q["sequences"][r["sequences"][0]["id"]]
+    cs = said(s)
+    a, b = cs[1]["start"], M.end(cs[1])
+    try:
+        g = DI.regenerate(q, s["id"], a, b)
+    except ValueError as e:
+        pytest.skip(str(e))
+    z, _ = apply(q, [dict(op="splice", seq=s["id"], a=g["a"], b=g["b"], clips=g["clips"], length=g["len"])])
+    n = said(z["sequences"][s["id"]])
+    sig = lambda c: (c["media"], round(c["in"], 2), c["dur"])
+    assert sig(n[0]) == sig(cs[0]) and sig(n[-1]) == sig(cs[-1]) and [sig(c) for c in n] != [sig(c) for c in cs]
+
+
+def test_private_and_excluded_footage_is_never_used(analysed):
+    p, ids = analysed
+    q, _ = apply(p, [dict(op="update_media", id=ids["interview_b"], patch=dict(private=True))])
+    r = DI.create(q, dict(duration=30, styles=["documentary"], variants=1, shorts=1))
+    assert ids["interview_b"] not in {c["media"] for s in r["sequences"] for t in s["tracks"] for c in t["clips"]}
+
+
+def test_themes_come_from_the_words(analysed):
+    p, ids = analysed
+    T = DI.themes(p)
+    names = " ".join(t["theme"] for t in T).lower()
+    assert T and re.search("lonel|friend|family|help|support|commun|hope|connect", names), names
+
+
+@pytest.mark.parametrize("text,want", [
+    ("Create a powerful three-minute cinematic documentary using the most meaningful moments, clean up the audio, add subtle background music, colour correct everything, add professional subtitles and create three additional Instagram Reels.",
+     dict(duration=180, shorts=3, captions=True, clean_audio=True, colour=True, music="ambient")),
+    ("Turn this hour of footage into a 90 second travel video for TikTok with upbeat music", dict(duration=90, music="upbeat", aspect="9:16")),
+    ("Make a square one and a half minute promo without music and no subtitles", dict(duration=90, aspect="1:1", music="none", captions=False)),
+    ("A 60-second emotional reel about loneliness", dict(duration=60, aspect="9:16"))])
+def test_brief_parsing(text, want):
+    got = brief.parse(text)
+    assert {k: got.get(k) for k in want} == want
+    if "documentary" in text:
+        assert {"cinematic", "documentary"} <= set(got["styles"]) and "16:9" == got.get("aspect", "16:9")
+    if "loneliness" in text:
+        assert "loneliness" in got["topic"]

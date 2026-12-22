@@ -1,0 +1,13 @@
+aiohttp>=3.11
+numpy>=2.0
+scipy>=1.14
+pillow>=11
+pillow-heif>=0.21
+av>=14
+imageio-ffmpeg>=0.6
+opencv-contrib-python>=4.10
+soundfile>=0.13
+psutil>=6
+faster-whisper>=1.1
+mediapipe>=0.10.21; platform_system != "Darwin" or platform_machine == "arm64"
+pyrnnoise>=0.4; platform_system != "Darwin"

@@ -1,0 +1,8 @@
+node_modules/
+__pycache__/
+*.pyc
+.venv/
+release/
+.pytest_cache/
+test-output/
+*.egg-info/
