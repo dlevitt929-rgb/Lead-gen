@@ -240,6 +240,8 @@ def test_reels_from_many_short_recordings(core_models, clips, tmp_path):
     for s in r["sequences"]:
         keys = {c["ai"]["key"]: c for t in s["tracks"] if t["role"] == "main" for c in t["clips"] if c["ai"]["text"]}
         assert len({c["media"] for c in keys.values()}) >= 2 and 9 <= M.seq_len(s) / 30 <= 23
+        ys = {c["transform"]["y"] for t in s["tracks"] if t["role"] == "captions" for c in t["clips"]}
+        assert ys and min(ys) > 0.25  # the drawn face fills the picture, so the words move down, off the mouth
         for c in keys.values():
             assert ("stops calling" in c["ai"]["text"]) == ("knock on the door" in c["ai"]["text"])
             said.append(c["ai"]["text"])

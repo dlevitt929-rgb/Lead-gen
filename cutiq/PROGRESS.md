@@ -23,6 +23,6 @@ All six phases of the original plan have a working version: editor, AI Auto Edit
 
 ## Known weak points
 
-- Scores and story choices have only been judged on synthetic speech.
+- Scores and story choices have only been judged on synthetic speech. The middle of a long film is a row of similar statements without a strong build-up.
 - The object detector knows 80 everyday things. B-roll is matched by those names, so abstract topics rarely find fitting pictures.
 - Changing `media.py`, `audio.py`, `analyze.py` or `models.py` makes the tests analyse the footage again, which takes about 20 seconds.

@@ -5,7 +5,7 @@
 - **Not tested**: written, but could not be run during development.
 - **Missing**: asked for, not built.
 
-All tests used generated footage: drawn faces, synthetic voices and moving patterns. **No real camera recordings were used**, so expect surprises with your own footage.
+The tests used generated video: drawn faces, computer voices and moving patterns. Speech recognition was also tried on real voices. **No real camera recordings were used**, so expect surprises with your own footage.
 
 ## AI editing
 
@@ -70,8 +70,8 @@ All tests used generated footage: drawn faces, synthetic voices and moving patte
 |---|---|
 | Edit video by deleting text, correct sentences, captions in 9 styles with word highlighting | Tested with known transcripts |
 | SRT and VTT import and export | Tested |
-| **Speech recognition with Whisper, accuracy with South African accents** | **SEE_TEST_RESULTS** |
-| Translation to English | WHISPER_TRANSLATION |
+| Speech recognition with Whisper | Tested with real English speech: 5 % word errors with the small model. **South African accents not tested**, Afrikaans poor |
+| Translation to English | Experimental: works, but with mistakes. Check before quoting |
 | Translation to other languages | Missing |
 | Speaker labels | Experimental: one voice was sometimes split into two speakers |
 
@@ -97,7 +97,8 @@ All tests used generated footage: drawn faces, synthetic voices and moving patte
 | Hardware encoding (NVIDIA, Intel, AMD, Apple) with fallback to the processor | Fallback tested. Hardware not tested |
 | EDL and XML for other editors | Tested as files. Not opened in Premiere or Resolve |
 | Finding moved files, cache limits, disk space checks, resuming analysis | Tested |
-| Long projects with 100 clips or hours of footage | Not tested |
+| Projects with 100 short clips | Tested |
+| Projects with many hours of footage, running out of memory | Not tested |
 
 ## Installation
 

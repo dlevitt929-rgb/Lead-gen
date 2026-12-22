@@ -198,12 +198,29 @@ def timeline_words(p, s) -> list[dict]:
     return out
 
 
+def below_faces(p, s) -> float:
+    """One caption height for a whole vertical video: under the chins, but above the area that phone apps cover with their own buttons."""
+    chins = []
+    for t in s["tracks"]:
+        for c in t["clips"] if t["role"] == "main" else []:
+            m = M.clip_media(p, c)
+            d = AN.load(m, "visual") if m and m.get("width") else None
+            if not d or c["kind"] != "video":
+                continue
+            a, b, ar, box = c["in"], c["in"] + M.src_span(c, s["fps"]), m["width"] / m["height"], s["width"] / s["height"]
+            k = max(1.0, box / ar) * c["transform"]["scale"]  # how much taller than the canvas the picture is
+            for r in d["rows"]:
+                if a <= r[0] <= b and r[10] > 0:
+                    chins.append((r[12] + r[14] / 2 - 0.5) * k + c["transform"]["y"])
+    return round(float(np.clip(np.percentile(chins, 80) + 0.05, 0.2, 0.3)), 3) if chins else 0.2
+
+
 def caption_clips(p, s, style=None, y=None) -> list[dict]:
     st = dict(CAPTION_STYLES.get(style) or CAPTION_STYLES["Clean"]) if not isinstance(style, dict) else dict(style)
     vert, fps = s["height"] > s["width"] * 1.05, s["fps"]
     big = st.get("karaoke", "none") != "none"
     lim, nmax = (18, 4) if vert and big else (30, 7) if vert else (24, 5) if big else (64, 13)
-    y = y if y is not None else (0.2 if vert else 0.36)
+    y = y if y is not None else (below_faces(p, s) if vert else 0.36)
     if vert and not big:
         st["size"] = round(st.get("size", 50) * 1.35)  # phones are small
     W, phrases, cur = timeline_words(p, s), [], []

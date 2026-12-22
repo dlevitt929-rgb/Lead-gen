@@ -4,7 +4,7 @@ In order of value. Everything listed as missing or experimental in FEATURES.md h
 
 ## 1. Prove it on real footage
 
-- Edit real recordings: iPhone 15 Pro clips (HDR, Apple Log, ProRes, changing frame rate), street interviews with traffic and wind, South African accents. Every test so far used generated footage.
+- Edit real recordings: iPhone 15 Pro clips (HDR, Apple Log, ProRes, changing frame rate), street interviews with traffic and wind, South African accents. Every test so far used generated video.
 - Judge the story decisions with a person who edits documentaries, and tune the weights in `scoring.py` and the structure in `director.py`.
 - Test hardware encoders on NVIDIA, Intel, AMD and Apple computers.
 - Open EDL and XML exports in Premiere Pro and DaVinci Resolve.
